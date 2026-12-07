@@ -1,0 +1,1 @@
+.sangat-editor-surface .ProseMirror{outline:none;min-height:1.75em;line-height:1.75;letter-spacing:normal;word-break:break-word}.sangat-editor-surface .ProseMirror p{margin:0}.sangat-editor-surface .ProseMirror p.is-editor-empty:first-child:before{content:attr(data-placeholder);float:left;color:#94a3b88c;pointer-events:none;height:0;font-weight:400}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+      Allow cleartext HTTP and WebSocket (ws://) connections so Android WebView clients
+      can connect to Sangat Host running on a local Wi-Fi laptop (e.g. http://192.168.1.20:5055).
+      Cloud connections should still use HTTPS (https://...).
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

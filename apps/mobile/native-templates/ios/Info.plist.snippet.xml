@@ -1,0 +1,42 @@
+<!-- Merge these keys into ios/App/App/Info.plist after running `npx cap add ios` -->
+<dict>
+    <!-- Allow local-network HTTP/WS connections to Sangat Host on LAN (iOS 14+ & WKWebView) -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Sangat Live connects to Sangat Host on your local Wi-Fi network for offline-capable lyric synchronization during shows.</string>
+
+    <!-- Custom deep-link URL scheme: sangatlive://join?... and sangatlive://auth?... -->
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.ritualbox.sangatlive</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>sangatlive</string>
+            </array>
+        </dict>
+        <!-- For @codetrix-studio/capacitor-google-auth, also add your reversed iOS Google Client ID: -->
+        <!--
+        <dict>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>com.googleusercontent.apps.YOUR_IOS_CLIENT_ID</string>
+            </array>
+        </dict>
+        -->
+    </array>
+
+    <!-- Required if using @codetrix-studio/capacitor-google-auth native Google Sign-In on iOS -->
+    <!--
+    <key>GIDClientID</key>
+    <string>YOUR_IOS_CLIENT_ID.apps.googleusercontent.com</string>
+    <key>GIDServerClientID</key>
+    <string>YOUR_WEB_CLIENT_ID.apps.googleusercontent.com</string>
+    -->
+</dict>

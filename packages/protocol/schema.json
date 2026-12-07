@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SangatLiveProtocol",
+  "version": "1.0.0",
+  "definitions": {
+    "Role": {
+      "type": "string",
+      "enum": ["admin", "editor", "singer"]
+    },
+    "MembershipStatus": {
+      "type": "string",
+      "enum": ["pending", "active", "removed"]
+    },
+    "ShowStatus": {
+      "type": "string",
+      "enum": ["draft", "ready", "live", "ended"]
+    },
+    "SessionMode": {
+      "type": "string",
+      "enum": ["cloud", "lan"]
+    },
+    "LiveStatus": {
+      "type": "string",
+      "enum": ["idle", "live", "ended"]
+    },
+    "BlockType": {
+      "type": "string",
+      "enum": ["heading", "section", "line", "marker", "spacer"]
+    },
+    "BlockSize": {
+      "type": "string",
+      "enum": ["S", "M", "L", "XL", "XXL"]
+    },
+    "BlockColor": {
+      "type": "string",
+      "enum": ["default", "amber", "sky", "emerald", "rose", "violet", "slate", "gold"]
+    },
+    "BlockAlign": {
+      "type": "string",
+      "enum": ["left", "center"]
+    },
+    "BlockStyle": {
+      "type": "object",
+      "required": ["size", "bold", "color", "align"],
+      "properties": {
+        "size": { "$ref": "#/definitions/BlockSize" },
+        "bold": { "type": "boolean" },
+        "color": { "$ref": "#/definitions/BlockColor" },
+        "align": { "$ref": "#/definitions/BlockAlign" }
+      }
+    },
+    "Block": {
+      "type": "object",
+      "required": ["id", "type", "text", "style"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": { "$ref": "#/definitions/BlockType" },
+        "level": { "type": ["integer", "null"], "enum": [1, 2, 3, null] },
+        "text": { "type": "string" },
+        "html": { "type": ["string", "null"] },
+        "style": { "$ref": "#/definitions/BlockStyle" }
+      }
+    },
+    "SnapshotSong": {
+      "type": "object",
+      "required": ["id", "order", "title", "version", "blocks"],
+      "properties": {
+        "id": { "type": "string" },
+        "order": { "type": "integer" },
+        "title": { "type": "string" },
+        "version": { "type": "integer" },
+        "blocks": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Block" }
+        }
+      }
+    },
+    "ShowSnapshotPayload": {
+      "type": "object",
+      "required": ["showId", "groupId", "title", "contentVersion", "publishedAt", "songs"],
+      "properties": {
+        "showId": { "type": "string" },
+        "groupId": { "type": "string" },
+        "title": { "type": "string" },
+        "contentVersion": { "type": "integer" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "songs": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/SnapshotSong" }
+        }
+      }
+    },
+    "ShowPass": {
+      "type": "object",
+      "required": ["token", "expiresAt", "showId", "userId", "deviceId", "role", "contentVersion"],
+      "properties": {
+        "token": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "showId": { "type": "string" },
+        "userId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "role": { "$ref": "#/definitions/Role" },
+        "contentVersion": { "type": "integer" }
+      }
+    },
+    "SangatBundle": {
+      "type": "object",
+      "required": ["bundleVersion", "exportedAt", "showId", "groupId", "title", "sessionMode", "snapshot", "allowlist", "verificationKey"],
+      "properties": {
+        "bundleVersion": { "type": "integer" },
+        "exportedAt": { "type": "string", "format": "date-time" },
+        "showId": { "type": "string" },
+        "groupId": { "type": "string" },
+        "title": { "type": "string" },
+        "sessionMode": { "$ref": "#/definitions/SessionMode" },
+        "snapshot": { "$ref": "#/definitions/ShowSnapshotPayload" },
+        "allowlist": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["userId", "name", "email", "role"],
+            "properties": {
+              "userId": { "type": "string" },
+              "name": { "type": "string" },
+              "email": { "type": "string" },
+              "role": { "$ref": "#/definitions/Role" }
+            }
+          }
+        },
+        "verificationKey": {
+          "type": "object",
+          "required": ["algorithm", "publicKeyPem"],
+          "properties": {
+            "algorithm": { "type": "string", "const": "ES256" },
+            "publicKeyPem": { "type": "string" }
+          }
+        }
+      }
+    },
+    "PositionChangedEvent": {
+      "type": "object",
+      "required": ["showId", "songId", "blockId", "seq", "source", "requestedByUserId", "requestedByName", "controllerEpoch", "updatedAt"],
+      "properties": {
+        "showId": { "type": "string" },
+        "songId": { "type": "string" },
+        "blockId": { "type": "string" },
+        "seq": { "type": "integer" },
+        "source": { "type": "string", "enum": ["controller", "shared_request", "show_start"] },
+        "requestedByUserId": { "type": "string" },
+        "requestedByName": { "type": "string" },
+        "controllerEpoch": { "type": "integer" },
+        "requestId": { "type": ["string", "null"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "hub": {
+    "path": "/hubs/show",
+    "methods": [
+      "JoinShow",
+      "RequestState",
+      "StartShow",
+      "EndShow",
+      "SetPosition",
+      "RequestSharedPosition",
+      "SendCue",
+      "ClearCue",
+      "HandOffControl",
+      "AssignController",
+      "TakeControl",
+      "Heartbeat",
+      "SetDeviceReadiness"
+    ],
+    "events": [
+      "StateSnapshot",
+      "PositionChanged",
+      "ShowStarted",
+      "ShowEnded",
+      "CueFlashed",
+      "CueCleared",
+      "ControllerChanged",
+      "PresenceChanged",
+      "DeviceReadinessChanged",
+      "AccessRevoked"
+    ]
+  }
+}

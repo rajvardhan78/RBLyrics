@@ -1,0 +1,61 @@
+@import "tailwindcss";
+@import "@fontsource/noto-sans-devanagari/400.css";
+@import "@fontsource/noto-sans-devanagari/500.css";
+@import "@fontsource/noto-sans-devanagari/600.css";
+@import "@fontsource/noto-sans-devanagari/700.css";
+@import "@fontsource/mukta/400.css";
+@import "@fontsource/mukta/500.css";
+@import "@fontsource/mukta/600.css";
+@import "@fontsource/mukta/700.css";
+
+@layer base {
+  :root {
+    --font-sans: "Noto Sans Devanagari", "Mukta", system-ui, -apple-system, sans-serif;
+    --font-lyrics-primary: "Noto Sans Devanagari", "Mukta", sans-serif;
+    --font-lyrics-alt: "Mukta", "Noto Sans Devanagari", sans-serif;
+  }
+
+  html {
+    font-family: var(--font-sans);
+  }
+}
+
+/* Devanagari-safe lyric rendering: min line-height 1.7, NO letter-spacing, NO justify */
+.devanagari-lyrics,
+[lang="mr"],
+[lang="hi"] {
+  font-family: var(--font-lyrics-primary);
+  line-height: 1.75;
+  letter-spacing: normal !important;
+  font-variant-ligatures: normal;
+  font-feature-settings: "kern" 1, "liga" 1, "clig" 1;
+}
+
+.devanagari-lyrics-mukta {
+  font-family: var(--font-lyrics-alt);
+  line-height: 1.75;
+  letter-spacing: normal !important;
+}
+
+/* Smooth scrollbar hiding for stage mode */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Cue 3x flash animation (300ms on / 300ms off x 3 = 1.8s) */
+@keyframes cue-flash-3x {
+  0%, 100% { opacity: 1; }
+  16.6% { opacity: 0.15; }
+  33.3% { opacity: 1; }
+  50% { opacity: 0.15; }
+  66.6% { opacity: 1; }
+  83.3% { opacity: 0.15; }
+}
+
+.animate-cue-flash {
+  animation: cue-flash-3x 1.8s ease-in-out 1;
+}

@@ -1,0 +1,227 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Sangat.Domain;
+using Sangat.Infrastructure;
+
+namespace Sangat.Api.Endpoints;
+
+public static class AuthEndpoints
+{
+    public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/auth");
+
+        group.MapPost("/google", async (
+            GoogleLoginRequest req,
+            IGoogleTokenValidator googleValidator,
+            SangatDbContext db,
+            TokenService tokenService,
+            CancellationToken ct) =>
+        {
+            var googleUser = await googleValidator.ValidateAsync(req.IdToken, ct);
+            if (googleUser is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            return await IssueLoginResponseAsync(
+                db,
+                tokenService,
+                googleUser.Subject,
+                googleUser.Email,
+                googleUser.Name,
+                googleUser.PictureUrl,
+                req.DeviceId,
+                req.DeviceName,
+                req.Platform,
+                req.AppVersion,
+                ct);
+        }).AllowAnonymous();
+
+        group.MapPost("/dev-login", async (
+            DevLoginRequest req,
+            IOptions<AuthOptions> authOptions,
+            IWebHostEnvironment env,
+            SangatDbContext db,
+            TokenService tokenService,
+            CancellationToken ct) =>
+        {
+            var opts = authOptions.Value;
+            var devLoginEnabled = env.IsDevelopment()
+                || string.IsNullOrWhiteSpace(opts.GoogleClientId)
+                || opts.AllowDevLogin;
+
+            if (!devLoginEnabled)
+            {
+                return Results.NotFound(new { error = "Dev login is disabled when Google ClientId is configured outside development." });
+            }
+
+            if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.Name))
+            {
+                return Results.BadRequest(new { error = "Email and name are required." });
+            }
+
+            var email = req.Email.Trim().ToLowerInvariant();
+            var googleSub = string.IsNullOrWhiteSpace(req.GoogleSub) ? $"dev:{email}" : req.GoogleSub.Trim();
+
+            return await IssueLoginResponseAsync(
+                db,
+                tokenService,
+                googleSub,
+                email,
+                UnicodeTextNormalizer.NormalizeNfcPreservingJoiners(req.Name.Trim()),
+                null,
+                req.DeviceId,
+                req.DeviceName,
+                req.Platform,
+                req.AppVersion,
+                ct);
+        }).AllowAnonymous();
+
+        group.MapPost("/refresh", async (
+            RefreshRequest req,
+            SangatDbContext db,
+            TokenService tokenService,
+            CancellationToken ct) =>
+        {
+            var (tokens, user, deviceId) = await tokenService.RotateRefreshTokenAsync(db, req.RefreshToken, req.DeviceId, ct);
+            if (tokens is null || user is null)
+            {
+                return Results.Unauthorized();
+            }
+
+            return Results.Ok(new AuthResponse(
+                tokens.AccessToken,
+                tokens.RefreshToken,
+                tokens.ExpiresAt,
+                deviceId ?? Guid.NewGuid(),
+                ToUserDto(user)));
+        }).AllowAnonymous();
+
+        group.MapPost("/logout", async (
+            LogoutRequest? req,
+            SangatDbContext db,
+            TokenService tokenService,
+            CancellationToken ct) =>
+        {
+            if (!string.IsNullOrWhiteSpace(req?.RefreshToken))
+            {
+                await tokenService.RevokeRefreshTokenAsync(db, req.RefreshToken, ct);
+            }
+            return Results.NoContent();
+        }).RequireAuthorization();
+
+        group.MapGet("/me", async (
+            HttpContext http,
+            SangatDbContext db,
+            CancellationToken ct) =>
+        {
+            var userId = http.User.GetUserId();
+            var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == userId, ct);
+            return user is null ? Results.Unauthorized() : Results.Ok(ToUserDto(user));
+        }).RequireAuthorization();
+
+        group.MapDelete("/me", async (
+            HttpContext http,
+            SangatDbContext db,
+            CancellationToken ct) =>
+        {
+            var userId = http.User.GetUserId();
+            var user = await db.Users.FirstOrDefaultAsync(x => x.Id == userId, ct);
+            if (user is null) return Results.NotFound();
+
+            var tokens = await db.RefreshTokens.Where(x => x.UserId == userId).ToListAsync(ct);
+            db.RefreshTokens.RemoveRange(tokens);
+
+            var memberships = await db.Memberships.Where(x => x.UserId == userId).ToListAsync(ct);
+            db.Memberships.RemoveRange(memberships);
+
+            var devices = await db.Devices.Where(x => x.UserId == userId).ToListAsync(ct);
+            var deviceIds = devices.Select(d => d.Id).ToList();
+            if (deviceIds.Count > 0)
+            {
+                var readiness = await db.ShowDeviceReadiness.Where(r => deviceIds.Contains(r.DeviceId)).ToListAsync(ct);
+                db.ShowDeviceReadiness.RemoveRange(readiness);
+            }
+            db.Devices.RemoveRange(devices);
+
+            db.Users.Remove(user);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization();
+
+        return app;
+    }
+
+    private static async Task<IResult> IssueLoginResponseAsync(
+        SangatDbContext db,
+        TokenService tokenService,
+        string googleSub,
+        string email,
+        string name,
+        string? photoUrl,
+        Guid? requestedDeviceId,
+        string? deviceName,
+        string? platform,
+        string? appVersion,
+        CancellationToken ct)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(x => x.GoogleSub == googleSub, ct);
+        if (user is null)
+        {
+            user = new User
+            {
+                Id = Guid.NewGuid(),
+                GoogleSub = googleSub,
+                Email = email,
+                Name = name,
+                PhotoUrl = photoUrl,
+                CreatedAt = DateTimeOffset.UtcNow
+            };
+            db.Users.Add(user);
+        }
+        else
+        {
+            user.Email = email;
+            user.Name = name;
+            if (photoUrl is not null) user.PhotoUrl = photoUrl;
+        }
+
+        var deviceId = requestedDeviceId ?? Guid.NewGuid();
+        var device = await db.Devices.FirstOrDefaultAsync(x => x.Id == deviceId, ct);
+        if (device is null)
+        {
+            device = new Device
+            {
+                Id = deviceId,
+                UserId = user.Id,
+                DeviceName = string.IsNullOrWhiteSpace(deviceName) ? "Browser" : deviceName.Trim(),
+                Platform = string.IsNullOrWhiteSpace(platform) ? "web" : platform.Trim(),
+                AppVersion = string.IsNullOrWhiteSpace(appVersion) ? "1.0.0" : appVersion.Trim(),
+                LastSeenAt = DateTimeOffset.UtcNow
+            };
+            db.Devices.Add(device);
+        }
+        else
+        {
+            device.UserId = user.Id;
+            if (!string.IsNullOrWhiteSpace(deviceName)) device.DeviceName = deviceName.Trim();
+            if (!string.IsNullOrWhiteSpace(platform)) device.Platform = platform.Trim();
+            if (!string.IsNullOrWhiteSpace(appVersion)) device.AppVersion = appVersion.Trim();
+            device.LastSeenAt = DateTimeOffset.UtcNow;
+        }
+
+        await db.SaveChangesAsync(ct);
+        var tokens = await tokenService.IssueTokensAsync(db, user, deviceId, ct);
+
+        return Results.Ok(new AuthResponse(
+            tokens.AccessToken,
+            tokens.RefreshToken,
+            tokens.ExpiresAt,
+            deviceId,
+            ToUserDto(user)));
+    }
+
+    private static UserDto ToUserDto(User user) =>
+        new(user.Id, user.GoogleSub, user.Name, user.Email, user.PhotoUrl, user.CreatedAt);
+}

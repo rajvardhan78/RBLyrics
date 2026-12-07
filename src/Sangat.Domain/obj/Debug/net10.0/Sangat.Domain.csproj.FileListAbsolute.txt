@@ -1,0 +1,11 @@
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\bin\Debug\net10.0\Sangat.Domain.deps.json
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\bin\Debug\net10.0\Sangat.Domain.dll
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\bin\Debug\net10.0\Sangat.Domain.pdb
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\obj\Debug\net10.0\Sangat.Domain.GeneratedMSBuildEditorConfig.editorconfig
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\obj\Debug\net10.0\Sangat.Domain.AssemblyInfoInputs.cache
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\obj\Debug\net10.0\Sangat.Domain.AssemblyInfo.cs
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\obj\Debug\net10.0\Sangat.Domain.csproj.CoreCompileInputs.cache
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\obj\Debug\net10.0\Sangat.Domain.dll
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\obj\Debug\net10.0\refint\Sangat.Domain.dll
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\obj\Debug\net10.0\Sangat.Domain.pdb
+D:\dotNET\dotNET CORE\RBLyrics\src\Sangat.Domain\obj\Debug\net10.0\ref\Sangat.Domain.dll
