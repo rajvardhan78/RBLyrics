@@ -23,7 +23,7 @@ let refreshPromise = null;
 
 async function refreshAccessToken() {
   if (refreshPromise) return refreshPromise;
-  const { refreshToken, deviceId } = getStoredAuth();
+  const { refreshToken } = getStoredAuth();
   if (!refreshToken) return null;
 
   refreshPromise = (async () => {
@@ -33,7 +33,7 @@ async function refreshAccessToken() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           refreshToken,
-          deviceId: deviceId || getLocalDeviceId(),
+          deviceId: getLocalDeviceId(),
         }),
       });
       if (!res.ok) {

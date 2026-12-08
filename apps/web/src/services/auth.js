@@ -7,6 +7,7 @@ const STORAGE_KEYS = {
   DEVICE_NAME: 'sangat_device_name',
   HOST_URL: 'sangat_host_url',
 };
+const DEVICE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function getStoredAuth() {
   try {
@@ -51,13 +52,31 @@ export function clearStoredAuth() {
   localStorage.removeItem(STORAGE_KEYS.USER);
 }
 
+function createDeviceId() {
+  const bytes = new Uint8Array(16);
+
+  // crypto.randomUUID() is unavailable on plain HTTP LAN origins. getRandomValues()
+  // remains available there, and formatting the bytes as a UUID keeps the API's
+  // Guid deviceId contract valid on every device.
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function getLocalDeviceId() {
   let id = localStorage.getItem(STORAGE_KEYS.DEVICE_ID);
-  if (!id) {
-    id =
-      typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  if (!DEVICE_ID_PATTERN.test(id || '')) {
+    id = createDeviceId();
     localStorage.setItem(STORAGE_KEYS.DEVICE_ID, id);
   }
   return id;
