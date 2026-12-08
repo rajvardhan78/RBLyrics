@@ -19,6 +19,7 @@ public sealed class SangatTestFactory : WebApplicationFactory<Program>
         builder.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={_dbPath}");
         builder.UseSetting("Auth:AllowDevLogin", "true");
         builder.UseSetting("Auth:GoogleClientId", "");
+        builder.UseSetting("Auth:DevAdminPassword", "gemsbhaat");
     }
 
     public async Task<AuthResponse> DevLoginAsync(

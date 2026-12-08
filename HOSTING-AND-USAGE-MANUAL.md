@@ -190,7 +190,7 @@ Then apply the templates in `apps/mobile/native-templates/android/`:
 ## 3. Step-by-Step Usage Manual
 
 ### Step 1: Sign In (`/login`)
-- **Hardcoded Dev Admin (1-Click):** Click **Continue as Dev Admin (Raj)** (`POST /api/auth/dev-admin`) to sign in immediately as the built-in admin account (`raj@ritualbox.local`) and manage groups, approvals, and shows.
+- **Password-Protected Dev Admin:** Enter the configured Dev Admin password and click **Continue as Dev Admin (Raj)** (`POST /api/auth/dev-admin`) to sign in as the built-in admin account (`raj@ritualbox.local`) and manage groups, approvals, and shows. The password is configured through `Auth:DevAdminPassword` in `src/Sangat.Api/appsettings.json` or the `Auth__DevAdminPassword` environment variable.
 - **Name-Only Onboarding (Recommended for Band Members):** Enter **Your Name** (e.g. `Meera`) — no Gmail popup or email required — and click **Continue** (`POST /api/auth/name-login`).
 - **Optional Google Sign-In:** When `VITE_GOOGLE_CLIENT_ID` is configured, an optional **Sign in with Google** button also appears below the name form.
 - Optionally expand **Device Name & Local Host (LAN) Settings** to give this tablet/laptop a recognizable name on the Ready Board (e.g., `Meera's Tab S9` or `Keyboardist Laptop`) or set a custom `Local Host URL`.

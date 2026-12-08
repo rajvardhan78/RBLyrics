@@ -124,11 +124,11 @@ export const authApi = {
       body: { name, ...deviceMeta() },
     });
   },
-  devAdminLogin() {
+  devAdminLogin(password) {
     return apiRequest('/api/auth/dev-admin', {
       method: 'POST',
       skipAuth: true,
-      body: { ...deviceMeta() },
+      body: { password, ...deviceMeta() },
     });
   },
   devLogin({ email, name, googleSub }) {

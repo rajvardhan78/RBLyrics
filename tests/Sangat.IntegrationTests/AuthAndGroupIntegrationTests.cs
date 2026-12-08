@@ -48,13 +48,13 @@ public class AuthAndGroupIntegrationTests
     }
 
     [Fact]
-    public async Task AuthFlow_NameOnlyAndHardcodedDevAdminLogin_WorksWithoutEmail()
+    public async Task AuthFlow_NameOnlyAndPasswordProtectedDevAdminLogin_WorksWithoutEmail()
     {
         await using var factory = new SangatTestFactory();
         using var client = factory.CreateClient();
 
-        // 1-click hardcoded Dev Admin
-        var adminResp = await client.PostAsJsonAsync("/api/auth/dev-admin", new { deviceName = "Admin Laptop" });
+        // Password-protected Dev Admin
+        var adminResp = await client.PostAsJsonAsync("/api/auth/dev-admin", new { password = "gemsbhaat", deviceName = "Admin Laptop" });
         adminResp.EnsureSuccessStatusCode();
         var adminAuth = await adminResp.Content.ReadFromJsonAsync<AuthResponse>();
         Assert.Equal("dev-raj-admin", adminAuth!.User.GoogleSub);

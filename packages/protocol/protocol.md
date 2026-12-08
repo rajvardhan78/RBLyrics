@@ -65,7 +65,7 @@ Stored as a JSON array in `Songs.content` and inside `ShowSnapshot.publishedCont
 |---|---|---|---|---|
 | POST | `/api/auth/google` | Anonymous | `{ idToken, deviceName?, platform?, appVersion? }` | `AuthResponse` |
 | POST | `/api/auth/name-login` | Anonymous (`AllowNameLogin` default true) | `{ name, deviceId?, deviceName?, platform?, appVersion? }` | `AuthResponse` |
-| POST | `/api/auth/dev-admin` | Anonymous (Dev or empty Google ClientId) | `{ deviceId?, deviceName?, platform?, appVersion? }` | `AuthResponse` (hardcoded `dev-raj-admin`) |
+| POST | `/api/auth/dev-admin` | Anonymous (Dev or empty Google ClientId) | `{ password, deviceId?, deviceName?, platform?, appVersion? }` | `AuthResponse` (password-protected `dev-raj-admin`) |
 | POST | `/api/auth/dev-login` | Anonymous (Dev or empty Google ClientId) | `{ email?, name, googleSub?, deviceName?, platform?, appVersion? }` | `AuthResponse` |
 | POST | `/api/auth/refresh` | Anonymous | `{ refreshToken, deviceId? }` | `AuthResponse` |
 | POST | `/api/auth/logout` | Auth | `{ refreshToken? }` | `204 No Content` |

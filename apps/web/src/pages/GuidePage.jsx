@@ -150,7 +150,7 @@ export function GuidePage() {
                 In production (e.g., Azure App Service), enable <strong className="text-zinc-100">WebSockets</strong> and <strong className="text-zinc-100">Always On</strong> so live SignalR sessions never scale to zero.
               </li>
               <li>
-                Join in seconds with just <strong className="text-zinc-100">Your Name</strong> (no Gmail popup needed), or use the 1-click <strong className="text-zinc-100">Dev Admin</strong> button for local administration. Optional Google Sign-In works when <code className="rounded bg-zinc-950 px-1.5 py-0.5 text-xs text-sky-300">VITE_GOOGLE_CLIENT_ID</code> is set.
+                Join in seconds with just <strong className="text-zinc-100">Your Name</strong> (no Gmail popup needed), or use the password-protected <strong className="text-zinc-100">Dev Admin</strong> sign-in for local administration. Optional Google Sign-In works when <code className="rounded bg-zinc-950 px-1.5 py-0.5 text-xs text-sky-300">VITE_GOOGLE_CLIENT_ID</code> is set.
               </li>
               <li>
                 HTTPS enables full <strong className="text-zinc-100">PWA offline installation</strong> and browser <strong className="text-zinc-100">Screen Wake Lock</strong>.

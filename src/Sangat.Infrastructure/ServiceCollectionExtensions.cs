@@ -18,6 +18,7 @@ public static class ServiceCollectionExtensions
                 if (!string.IsNullOrWhiteSpace(section["Audience"])) opts.Audience = section["Audience"]!;
                 if (!string.IsNullOrWhiteSpace(section["SigningKey"])) opts.SigningKey = section["SigningKey"]!;
                 if (section["GoogleClientId"] is not null) opts.GoogleClientId = section["GoogleClientId"]!;
+                if (section["DevAdminPassword"] is not null) opts.DevAdminPassword = section["DevAdminPassword"]!;
                 if (bool.TryParse(section["AllowDevLogin"], out var allowDev)) opts.AllowDevLogin = allowDev;
                 if (bool.TryParse(section["AllowNameLogin"], out var allowName)) opts.AllowNameLogin = allowName;
                 if (int.TryParse(section["AccessTokenMinutes"], out var accessMins)) opts.AccessTokenMinutes = accessMins;

@@ -46,6 +46,7 @@ public sealed record NameLoginRequest(
     Guid? DeviceId = null);
 
 public sealed record DevAdminLoginRequest(
+    string? Password = null,
     string? DeviceName = null,
     string? Platform = null,
     string? AppVersion = null,

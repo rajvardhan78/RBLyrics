@@ -79,8 +79,8 @@ export const useAuthStore = create((set, get) => ({
   nameLogin: (name) =>
     performAuth(set, () => authApi.nameLogin({ name }), 'Name sign-in failed'),
 
-  devAdminLogin: () =>
-    performAuth(set, () => authApi.devAdminLogin(), 'Dev Admin sign-in failed'),
+  devAdminLogin: (password) =>
+    performAuth(set, () => authApi.devAdminLogin(password), 'Dev Admin sign-in failed'),
 
   devLogin: ({ email, name, googleSub }) =>
     performAuth(set, () => authApi.devLogin({ email, name, googleSub }), 'Dev login failed'),

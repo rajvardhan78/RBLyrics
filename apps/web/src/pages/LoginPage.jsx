@@ -23,6 +23,7 @@ export function LoginPage() {
   const [gsiReady, setGsiReady] = useState(false);
 
   const [name, setName] = useState('');
+  const [devAdminPassword, setDevAdminPassword] = useState('');
   const [showHostConfig, setShowHostConfig] = useState(false);
   const [hostInput, setHostInput] = useState(customHostUrl);
   const [deviceInput, setDeviceInput] = useState(deviceName);
@@ -71,10 +72,15 @@ export function LoginPage() {
     navigate('/groups', { replace: true });
   };
 
-  const handleDevAdmin = async () => {
+  const handleDevAdmin = async (e) => {
+    e.preventDefault();
     clearError();
-    await devAdminLogin();
-    navigate('/groups', { replace: true });
+    try {
+      await devAdminLogin(devAdminPassword);
+      navigate('/groups', { replace: true });
+    } catch {
+      // The store displays the API error above the login form.
+    }
   };
 
   const handleSaveHostConfig = (e) => {
@@ -107,28 +113,43 @@ export function LoginPage() {
             </div>
           )}
 
-          {/* Prominent 1-click Dev Admin card */}
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={handleDevAdmin}
-            className="flex w-full items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3.5 text-left hover:border-amber-400/70 hover:bg-amber-500/15 transition-all disabled:opacity-50"
-          >
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
-                <Crown className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="text-sm font-semibold text-amber-100">
-                  Continue as Dev Admin (Raj)
-                </div>
-                <div className="text-xs text-amber-300/80">
-                  1-click group &amp; show management
-                </div>
-              </div>
+          {/* Password-protected Dev Admin sign-in */}
+          <form onSubmit={handleDevAdmin} className="space-y-3">
+            <div>
+              <label htmlFor="dev-admin-password" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Dev Admin Password
+              </label>
+              <input
+                id="dev-admin-password"
+                type="password"
+                autoComplete="current-password"
+                value={devAdminPassword}
+                onChange={(e) => setDevAdminPassword(e.target.value)}
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
+                required
+              />
             </div>
-            <ArrowRight className="h-4 w-4 text-amber-300 shrink-0" />
-          </button>
+            <button
+              type="submit"
+              disabled={isLoading || !devAdminPassword}
+              className="flex w-full items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3.5 text-left hover:border-amber-400/70 hover:bg-amber-500/15 transition-all disabled:opacity-50"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
+                  <Crown className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-amber-100">
+                    Continue as Dev Admin (Raj)
+                  </div>
+                  <div className="text-xs text-amber-300/80">
+                    Group &amp; show management
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="h-4 w-4 text-amber-300 shrink-0" />
+            </button>
+          </form>
 
           <div className="relative flex items-center">
             <div className="flex-grow border-t border-zinc-800" />

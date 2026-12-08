@@ -98,6 +98,16 @@ public static class AuthEndpoints
                 return Results.NotFound(new { error = "Dev admin login is disabled when Google ClientId is configured outside development." });
             }
 
+            var submittedPassword = Encoding.UTF8.GetBytes(req?.Password ?? string.Empty);
+            var configuredPassword = Encoding.UTF8.GetBytes(opts.DevAdminPassword);
+            if (configuredPassword.Length == 0
+                || !CryptographicOperations.FixedTimeEquals(submittedPassword, configuredPassword))
+            {
+                return Results.Json(
+                    new { error = "Incorrect Dev Admin password." },
+                    statusCode: StatusCodes.Status401Unauthorized);
+            }
+
             return await IssueLoginResponseAsync(
                 db,
                 tokenService,
@@ -128,6 +138,11 @@ public static class AuthEndpoints
             if (!devLoginEnabled && !opts.AllowNameLogin)
             {
                 return Results.NotFound(new { error = "Dev login is disabled when Google ClientId is configured outside development." });
+            }
+
+            if (string.Equals(req.GoogleSub?.Trim(), DevAdminGoogleSub, StringComparison.Ordinal))
+            {
+                return Results.Unauthorized();
             }
 
             if (string.IsNullOrWhiteSpace(req.Name))

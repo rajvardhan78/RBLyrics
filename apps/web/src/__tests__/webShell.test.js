@@ -100,7 +100,7 @@ describe('Sangat Live Web Shell', () => {
     expect(screen.getByText('AUTO CUE')).toBeTruthy();
   });
 
-  it('renders LoginPage with 1-click Dev Admin and Name-only form (no email field)', () => {
+  it('renders LoginPage with password-protected Dev Admin and Name-only form (no email field)', () => {
     render(
       React.createElement(MemoryRouter, null, React.createElement(LoginPage))
     );
