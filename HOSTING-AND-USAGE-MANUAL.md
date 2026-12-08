@@ -111,6 +111,8 @@ Use **Cloud Mode** when all devices have reliable internet access (rehearsals, r
 
 For a same-Wi-Fi rehearsal using the browser app, keep both processes above running on the host laptop. Vite is configured with `host: true`, so the laptop and tablets can open `http://<host-lan-ip>:5173` (for example, `http://192.168.0.103:5173`). Keep **Local Host URL** empty on every client: API and SignalR traffic uses the same browser origin and Vite proxies it to the API on the laptop at `localhost:5000`. The API does not need to be exposed directly to Wi-Fi.
 
+To start the LAN session without opening terminals, double-click **`Start Sangat Live.vbs`** in the repository root. It starts the API and Vite in the background, waits for both to respond, opens the app on the laptop, and displays the LAN URL(s) for the tablets. Double-click **`Stop Sangat Live.vbs`** when finished to stop the servers started by the launcher.
+
 - Allow Node/Vite or TCP port `5173` through Windows Defender Firewall on **Private** networks.
 - Confirm the Wi-Fi permits devices to reach each other. Guest Wi-Fi with client/AP isolation blocks tablets from reaching the laptop even when they show the same network name.
 - Each device must connect to this same host URL; each login joins the same API database and SignalR hub, so approved members can share live lyric position and cues.
