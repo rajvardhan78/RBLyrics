@@ -1,27 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Music2, Sparkles, Server, ArrowRight, UserCheck } from 'lucide-react';
+import { Music2, Crown, Server, ArrowRight, UserCheck } from 'lucide-react';
 import { useAuthStore } from '../stores/authStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { getGoogleClientId, loadGoogleGsiScript } from '../services/auth';
 
-const DEMO_ACCOUNTS = [
-  { name: 'Raj (Admin)', email: 'raj@ritualbox.local', googleSub: 'dev-raj-admin' },
-  { name: 'Meera (Singer)', email: 'meera@ritualbox.local', googleSub: 'dev-meera-singer' },
-  { name: 'Kabir (Editor)', email: 'kabir@ritualbox.local', googleSub: 'dev-kabir-editor' },
-];
-
 export function LoginPage() {
   const navigate = useNavigate();
-  const { isAuthenticated, isLoading, error, loginWithGoogle, devLogin, clearError } = useAuthStore();
+  const {
+    isAuthenticated,
+    isLoading,
+    error,
+    loginWithGoogle,
+    nameLogin,
+    devAdminLogin,
+    clearError,
+  } = useAuthStore();
   const { customHostUrl, setCustomHostUrl, deviceName, setDeviceName } = useSettingsStore();
 
   const googleBtnRef = useRef(null);
   const googleClientId = getGoogleClientId();
   const [gsiReady, setGsiReady] = useState(false);
 
-  const [name, setName] = useState('Raj');
-  const [email, setEmail] = useState('raj@ritualbox.local');
+  const [name, setName] = useState('');
   const [showHostConfig, setShowHostConfig] = useState(false);
   const [hostInput, setHostInput] = useState(customHostUrl);
   const [deviceInput, setDeviceInput] = useState(deviceName);
@@ -49,8 +50,8 @@ export function LoginPage() {
         });
         google.accounts.id.renderButton(googleBtnRef.current, {
           theme: 'filled_black',
-          size: 'large',
-          width: 320,
+          size: 'medium',
+          width: 280,
           text: 'signin_with',
           shape: 'pill',
         });
@@ -62,21 +63,17 @@ export function LoginPage() {
     };
   }, [googleClientId, loginWithGoogle, navigate]);
 
-  const handleDevSubmit = async (e) => {
+  const handleNameSubmit = async (e) => {
     e.preventDefault();
     clearError();
-    if (!email.trim() || !name.trim()) return;
-    await devLogin({
-      email: email.trim(),
-      name: name.trim(),
-      googleSub: `dev-${email.trim().toLowerCase()}`,
-    });
+    if (!name.trim()) return;
+    await nameLogin(name.trim());
     navigate('/groups', { replace: true });
   };
 
-  const handleQuickDemo = async (preset) => {
+  const handleDevAdmin = async () => {
     clearError();
-    await devLogin(preset);
+    await devAdminLogin();
     navigate('/groups', { replace: true });
   };
 
@@ -110,89 +107,73 @@ export function LoginPage() {
             </div>
           )}
 
-          {googleClientId ? (
-            <div className="space-y-3">
-              <div className="text-xs font-medium uppercase tracking-wider text-zinc-400 text-center">
-                Sign in with Google
+          {/* Prominent 1-click Dev Admin card */}
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={handleDevAdmin}
+            className="flex w-full items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3.5 text-left hover:border-amber-400/70 hover:bg-amber-500/15 transition-all disabled:opacity-50"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-300">
+                <Crown className="h-5 w-5" />
               </div>
-              <div ref={googleBtnRef} className="flex justify-center min-h-[44px]" />
+              <div>
+                <div className="text-sm font-semibold text-amber-100">
+                  Continue as Dev Admin (Raj)
+                </div>
+                <div className="text-xs text-amber-300/80">
+                  1-click group &amp; show management
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="h-4 w-4 text-amber-300 shrink-0" />
+          </button>
+
+          <div className="relative flex items-center">
+            <div className="flex-grow border-t border-zinc-800" />
+            <span className="shrink mx-3 text-xs text-zinc-500">or join with your name</span>
+            <div className="flex-grow border-t border-zinc-800" />
+          </div>
+
+          {/* Main Name-only Onboarding Form */}
+          <form onSubmit={handleNameSubmit} className="space-y-3">
+            <div>
+              <label htmlFor="sangat-name-input" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Your Name
+              </label>
+              <input
+                id="sangat-name-input"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Enter your name (e.g. Meera)"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isLoading || !name.trim()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 transition-colors disabled:opacity-50"
+            >
+              <UserCheck className="h-4 w-4" />
+              {isLoading ? 'Signing in…' : 'Continue'}
+            </button>
+          </form>
+
+          {/* Optional secondary Google Sign-In when configured */}
+          {googleClientId && (
+            <div className="pt-2 border-t border-zinc-800/80 space-y-2">
+              <div className="text-[11px] text-zinc-500 text-center">
+                Optional Google Account Sign-In
+              </div>
+              <div ref={googleBtnRef} className="flex justify-center min-h-[38px]" />
               {!gsiReady && (
-                <p className="text-center text-xs text-zinc-500">
-                  Loading Google Identity Services…
+                <p className="text-center text-[11px] text-zinc-500">
+                  Loading Google Sign-In…
                 </p>
               )}
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-amber-400">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Local Dev / Demo Google Sign-In
-                </span>
-                <span className="text-[11px] text-zinc-500">No Client ID set</span>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2">
-                {DEMO_ACCOUNTS.map((acct) => (
-                  <button
-                    key={acct.email}
-                    type="button"
-                    disabled={isLoading}
-                    onClick={() => handleQuickDemo(acct)}
-                    className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/70 px-4 py-3 text-left hover:border-amber-500/40 hover:bg-zinc-800/70 transition-all disabled:opacity-50"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-500/15 text-xs font-semibold text-amber-300">
-                        {acct.name.charAt(0)}
-                      </div>
-                      <div>
-                        <div className="text-sm font-medium text-zinc-100">{acct.name}</div>
-                        <div className="text-xs text-zinc-400">{acct.email}</div>
-                      </div>
-                    </div>
-                    <ArrowRight className="h-4 w-4 text-zinc-500" />
-                  </button>
-                ))}
-              </div>
-
-              <div className="relative flex py-1 items-center">
-                <div className="flex-grow border-t border-zinc-800" />
-                <span className="shrink mx-3 text-xs text-zinc-500">or custom account</span>
-                <div className="flex-grow border-t border-zinc-800" />
-              </div>
-
-              <form onSubmit={handleDevSubmit} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-400 mb-1">Display Name</label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Raj"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-400 mb-1">Email</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="raj@ritualbox.local"
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500/60 focus:outline-none"
-                    required
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-amber-400 transition-colors disabled:opacity-50"
-                >
-                  <UserCheck className="h-4 w-4" />
-                  {isLoading ? 'Signing in…' : 'Continue with Dev Google Account'}
-                </button>
-              </form>
             </div>
           )}
 
@@ -214,7 +195,7 @@ export function LoginPage() {
                     type="text"
                     value={deviceInput}
                     onChange={(e) => setDeviceInput(e.target.value)}
-                    placeholder="e.g. Meera's iPad"
+                    placeholder="e.g. Meera's Tablet"
                     className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 focus:border-amber-500/60 focus:outline-none"
                   />
                 </div>

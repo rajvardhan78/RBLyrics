@@ -61,7 +61,12 @@ public partial class Program
         if (!string.IsNullOrWhiteSpace(discoveredBundlePath) && File.Exists(discoveredBundlePath))
         {
             var loaded = await stateService.LoadBundleFromFileAsync(discoveredBundlePath);
-            await liveManager.GetOrLoadShowAsync(loaded.ShowId, stateService);
+            var runtime = await liveManager.GetOrLoadShowAsync(loaded.ShowId, stateService);
+            if (runtime is not null)
+            {
+                runtime.BlockProgress = stateService.RestoredBlockProgress;
+                runtime.ScrollProgress = stateService.RestoredScrollProgress;
+            }
         }
 
         if (!string.IsNullOrEmpty(webRoot) && Directory.Exists(webRoot))
@@ -171,7 +176,12 @@ public partial class Program
                 return Results.BadRequest(new { error = ex.Message });
             }
 
-            await liveManager.GetOrLoadShowAsync(bundle.ShowId, stateService, ct);
+            var loadedState = await liveManager.GetOrLoadShowAsync(bundle.ShowId, stateService, ct);
+            if (loadedState is not null && loadedState.Seq > 0 && loadedState.BlockProgress == 0 && loadedState.ScrollProgress == 0)
+            {
+                loadedState.BlockProgress = stateService.RestoredBlockProgress;
+                loadedState.ScrollProgress = stateService.RestoredScrollProgress;
+            }
             await liveManager.RefreshPublishedShowAsync(bundle.ShowId, stateService, ct);
 
             // Disconnect any active participants who were removed from the newly loaded allowlist

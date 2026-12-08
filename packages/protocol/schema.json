@@ -49,6 +49,15 @@
         "align": { "$ref": "#/definitions/BlockAlign" }
       }
     },
+    "BlockCue": {
+      "type": ["object", "null"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "text": { "type": "string", "maxLength": 48 },
+        "leadBlocks": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "ttlSeconds": { "type": "integer", "minimum": 1, "maximum": 30 }
+      }
+    },
     "Block": {
       "type": "object",
       "required": ["id", "type", "text", "style"],
@@ -58,7 +67,8 @@
         "level": { "type": ["integer", "null"], "enum": [1, 2, 3, null] },
         "text": { "type": "string" },
         "html": { "type": ["string", "null"] },
-        "style": { "$ref": "#/definitions/BlockStyle" }
+        "style": { "$ref": "#/definitions/BlockStyle" },
+        "cue": { "$ref": "#/definitions/BlockCue" }
       }
     },
     "SnapshotSong": {
@@ -150,7 +160,10 @@
         "requestedByName": { "type": "string" },
         "controllerEpoch": { "type": "integer" },
         "requestId": { "type": ["string", "null"] },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "blockProgress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "scrollProgress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "senderDeviceId": { "type": ["string", "null"] }
       }
     }
   },

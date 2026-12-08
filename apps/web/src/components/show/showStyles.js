@@ -35,6 +35,65 @@ export function getShowColorHex(colorKey = 'default', theme = 'dark') {
   return theme === 'light' ? preset.lightHex : preset.darkHex;
 }
 
+export function resolveBlockHighlightHex(block, theme = 'dark') {
+  const styleColor = block?.style?.color;
+  if (styleColor && styleColor !== 'default') {
+    const known = SHOW_COLOR_PRESETS.find((c) => c.key === styleColor);
+    if (known) {
+      return theme === 'light' ? known.lightHex : known.darkHex;
+    }
+  }
+
+  // Fallback: inspect inline color in block.html if style.color is default or omitted
+  if (typeof block?.html === 'string' && block.html.trim()) {
+    const varMatch = block.html.match(/var\(--sangat-color-([a-z]+)\)/i);
+    if (varMatch) {
+      const key = varMatch[1].toLowerCase();
+      const preset = SHOW_COLOR_PRESETS.find((c) => c.key === key);
+      if (preset) {
+        return theme === 'light' ? preset.lightHex : preset.darkHex;
+      }
+    }
+    const hexMatch = block.html.match(/color:\s*(#[0-9a-fA-F]{3,8})\b/i);
+    if (hexMatch) {
+      return hexMatch[1];
+    }
+    const rgbMatch = block.html.match(/color:\s*(rgb\([^)]+\))/i);
+    if (rgbMatch) {
+      return rgbMatch[1];
+    }
+  }
+
+  return getShowColorHex(styleColor || 'default', theme);
+}
+
+export function hexToRgba(color, alpha = 0.14) {
+  if (!color || typeof color !== 'string') {
+    return `rgba(248, 250, 252, ${alpha})`;
+  }
+  const trimmed = color.trim();
+  const rgbMatch = trimmed.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgbMatch) {
+    return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${alpha})`;
+  }
+  let hex = trimmed.replace(/^#/, '');
+  if (hex.length === 3) {
+    hex = hex
+      .split('')
+      .map((ch) => ch + ch)
+      .join('');
+  }
+  if (hex.length >= 6) {
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+  }
+  return `rgba(248, 250, 252, ${alpha})`;
+}
+
 export function getShowFontSizePx(sizeKey = 'L', baseLyricFontSize = 30) {
   const scale = SHOW_SIZE_SCALE[sizeKey] ?? 1;
   const safeBase = Math.max(20, Number(baseLyricFontSize) || 30);

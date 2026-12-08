@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { showHub } from '../services/signalr';
+import { getLocalDeviceId } from '../services/auth';
 
 let hubWired = false;
 
@@ -37,6 +38,9 @@ export const useLiveStore = create((set, get) => {
         contentVersion: snap.contentVersion ?? null,
         songId: snap.songId ?? null,
         blockId: snap.blockId ?? null,
+        blockProgress: typeof snap.blockProgress === 'number' ? snap.blockProgress : 0,
+        scrollProgress: typeof snap.scrollProgress === 'number' ? snap.scrollProgress : 0,
+        senderDeviceId: snap.senderDeviceId ?? null,
         seq: typeof snap.seq === 'number' ? snap.seq : 0,
         controllerUserId: snap.controllerUserId ?? null,
         controllerUserName: snap.controllerUserName ?? null,
@@ -64,11 +68,15 @@ export const useLiveStore = create((set, get) => {
       set({
         songId: evt.songId,
         blockId: evt.blockId,
+        blockProgress: typeof evt.blockProgress === 'number' ? evt.blockProgress : 0,
+        scrollProgress: typeof evt.scrollProgress === 'number' ? evt.scrollProgress : 0,
+        senderDeviceId: evt.senderDeviceId ?? null,
         seq: evt.seq,
         lastPositionAttribution: {
           source: evt.source,
           requestedByUserId: evt.requestedByUserId,
           requestedByName: evt.requestedByName,
+          senderDeviceId: evt.senderDeviceId ?? null,
           updatedAt: evt.updatedAt,
         },
         // If this user initiated the shared request, return them to Live-Following
@@ -157,6 +165,9 @@ export const useLiveStore = create((set, get) => {
     contentVersion: null,
     songId: null,
     blockId: null,
+    blockProgress: 0,
+    scrollProgress: 0,
+    senderDeviceId: null,
     seq: 0,
     controllerUserId: null,
     controllerUserName: null,
@@ -214,14 +225,31 @@ export const useLiveStore = create((set, get) => {
       return showHub.endShow(showId);
     },
 
-    setPosition: (songId, blockId) => {
+    setPosition: (songId, blockId, blockProgress = 0, scrollProgress = 0) => {
       const { showId, controllerEpoch } = get();
-      return showHub.setPosition({ showId, songId, blockId, controllerEpoch });
+      const myDeviceId = getLocalDeviceId();
+      return showHub.setPosition({
+        showId,
+        songId,
+        blockId,
+        blockProgress,
+        scrollProgress,
+        senderDeviceId: myDeviceId,
+        controllerEpoch: controllerEpoch ?? 0,
+      });
     },
 
-    requestSharedPosition: (songId, blockId) => {
+    requestSharedPosition: (songId, blockId, blockProgress = 0, scrollProgress = 0) => {
       const { showId } = get();
-      return showHub.requestSharedPosition({ showId, songId, blockId });
+      const myDeviceId = getLocalDeviceId();
+      return showHub.requestSharedPosition({
+        showId,
+        songId,
+        blockId,
+        blockProgress,
+        scrollProgress,
+        senderDeviceId: myDeviceId,
+      });
     },
 
     sendCue: ({ text, icon = null, targetDeviceIds = [], ttlSeconds = 6 }) => {

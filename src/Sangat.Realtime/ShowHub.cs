@@ -72,24 +72,8 @@ public sealed class ShowHub : Hub
     private static bool IsActiveController(ShowRuntimeState state, ConnectionPresence presence) =>
         state.ControllerUserId == presence.UserId && state.ControllerDeviceId == presence.DeviceId;
 
-    private static void EnsureControllerOrAdminWithEpoch(
-        ShowRuntimeState state,
-        ConnectionPresence presence,
-        GroupRole role,
-        long providedEpoch)
-    {
-        if (providedEpoch != state.ControllerEpoch)
-        {
-            throw new HubException($"Stale controller epoch {providedEpoch}; current epoch is {state.ControllerEpoch}.");
-        }
-
-        if (role == GroupRole.Admin) return;
-
-        if (!IsActiveController(state, presence))
-        {
-            throw new HubException("Forbidden: caller device does not hold the active controller lease.");
-        }
-    }
+    private static double ClampProgress(double value) =>
+        double.IsFinite(value) ? Math.Clamp(value, 0.0, 1.0) : 0.0;
 
     public async Task JoinShow(JoinShowRequest request)
     {
@@ -176,6 +160,7 @@ public sealed class ShowHub : Hub
         await _manager.RefreshPublishedShowAsync(request.ShowId, _store, Context.ConnectionAborted);
 
         ShowStartedEvent? startedEvent = null;
+        ActiveCueDto? autoCueEvent = null;
         await state.Gate.WaitAsync(Context.ConnectionAborted);
         try
         {
@@ -189,14 +174,27 @@ public sealed class ShowHub : Hub
                 return;
             }
 
+            state.ClearTriggeredAutoCues();
             var (openingSongId, openingBlockId) = state.GetOpeningPosition();
+            var startedAt = DateTimeOffset.UtcNow;
             state.Status = LiveSessionStatus.Live;
-            state.StartedAt = DateTimeOffset.UtcNow;
+            state.StartedAt = startedAt;
             state.EndedAt = null;
             state.CurrentSongId = openingSongId;
             state.CurrentBlockId = openingBlockId;
+            state.BlockProgress = 0.0;
+            state.ScrollProgress = 0.0;
+            state.LastPositionSenderDeviceId = presence.DeviceId;
+            state.LastDbPersistAt = startedAt;
             state.Seq++;
             state.ActiveCue = null;
+
+            var autoCue = state.TryTriggerAutoCue(auth.UserId, startedAt);
+            if (autoCue is not null)
+            {
+                autoCueEvent = autoCue.Value.Cue;
+                await _store.SaveCueLogAsync(autoCue.Value.Log, Context.ConnectionAborted);
+            }
 
             await _store.SaveLiveSessionAsync(
                 state.ToLiveSessionEntity(),
@@ -212,7 +210,7 @@ public sealed class ShowHub : Hub
                 state.ControllerUserId,
                 state.ControllerDeviceId,
                 state.ControllerEpoch,
-                state.StartedAt.Value);
+                startedAt);
         }
         finally
         {
@@ -224,6 +222,14 @@ public sealed class ShowHub : Hub
             await Clients.Group(ShowGroupName(request.ShowId)).SendAsync(
                 "ShowStarted",
                 startedEvent,
+                Context.ConnectionAborted);
+        }
+
+        if (autoCueEvent is not null)
+        {
+            await Clients.Group(ShowGroupName(request.ShowId)).SendAsync(
+                "CueFlashed",
+                autoCueEvent,
                 Context.ConnectionAborted);
         }
     }
@@ -248,7 +254,11 @@ public sealed class ShowHub : Hub
 
             state.Status = LiveSessionStatus.Ended;
             state.EndedAt = DateTimeOffset.UtcNow;
+            state.BlockProgress = 0.0;
+            state.ScrollProgress = 0.0;
+            state.LastPositionSenderDeviceId = null;
             state.ActiveCue = null;
+            state.ClearTriggeredAutoCues();
 
             await _store.SaveLiveSessionAsync(
                 state.ToLiveSessionEntity(),
@@ -275,12 +285,16 @@ public sealed class ShowHub : Hub
     {
         var (state, presence, auth) = await RequireActiveParticipantAsync(request.ShowId, Context.ConnectionAborted);
 
+        if (!PermissionEvaluator.CanControlPositionOrCues(auth.Status))
+        {
+            throw new HubException("Forbidden: active show participant required.");
+        }
+
         PositionChangedEvent? positionEvent = null;
+        ActiveCueDto? autoCueEvent = null;
         await state.Gate.WaitAsync(Context.ConnectionAborted);
         try
         {
-            EnsureControllerOrAdminWithEpoch(state, presence, auth.Role, request.ControllerEpoch);
-
             if (state.Status != LiveSessionStatus.Live)
             {
                 throw new HubException("Show is not live.");
@@ -296,11 +310,33 @@ public sealed class ShowHub : Hub
                 return;
             }
 
+            var now = DateTimeOffset.UtcNow;
+            var blockOrSongChanged = state.CurrentSongId != request.SongId
+                || !string.Equals(state.CurrentBlockId, request.BlockId, StringComparison.Ordinal);
+
+            var blockProgress = ClampProgress(request.BlockProgress);
+            var scrollProgress = ClampProgress(request.ScrollProgress);
+            var senderDeviceId = request.SenderDeviceId ?? presence.DeviceId;
+
             state.CurrentSongId = request.SongId;
             state.CurrentBlockId = request.BlockId;
+            state.BlockProgress = blockProgress;
+            state.ScrollProgress = scrollProgress;
+            state.LastPositionSenderDeviceId = senderDeviceId;
             state.Seq++;
 
-            await _store.SaveLiveSessionAsync(state.ToLiveSessionEntity(), null, Context.ConnectionAborted);
+            var autoCue = state.TryTriggerAutoCue(auth.UserId, now);
+            if (autoCue is not null)
+            {
+                autoCueEvent = autoCue.Value.Cue;
+                await _store.SaveCueLogAsync(autoCue.Value.Log, Context.ConnectionAborted);
+            }
+
+            if (blockOrSongChanged || (now - state.LastDbPersistAt) >= TimeSpan.FromSeconds(1))
+            {
+                await _store.SaveLiveSessionAsync(state.ToLiveSessionEntity(), null, Context.ConnectionAborted);
+                state.LastDbPersistAt = now;
+            }
 
             positionEvent = new PositionChangedEvent(
                 state.ShowId,
@@ -312,7 +348,10 @@ public sealed class ShowHub : Hub
                 auth.UserName,
                 state.ControllerEpoch,
                 request.RequestId,
-                DateTimeOffset.UtcNow);
+                now,
+                blockProgress,
+                scrollProgress,
+                senderDeviceId);
         }
         finally
         {
@@ -326,11 +365,19 @@ public sealed class ShowHub : Hub
                 positionEvent,
                 Context.ConnectionAborted);
         }
+
+        if (autoCueEvent is not null)
+        {
+            await Clients.Group(ShowGroupName(request.ShowId)).SendAsync(
+                "CueFlashed",
+                autoCueEvent,
+                Context.ConnectionAborted);
+        }
     }
 
     public async Task RequestSharedPosition(RequestSharedPositionRequest request)
     {
-        var (state, _, auth) = await RequireActiveParticipantAsync(request.ShowId, Context.ConnectionAborted);
+        var (state, presence, auth) = await RequireActiveParticipantAsync(request.ShowId, Context.ConnectionAborted);
 
         if (!PermissionEvaluator.CanRequestSharedPosition(auth.Status))
         {
@@ -338,6 +385,7 @@ public sealed class ShowHub : Hub
         }
 
         PositionChangedEvent? positionEvent = null;
+        ActiveCueDto? autoCueEvent = null;
         await state.Gate.WaitAsync(Context.ConnectionAborted);
         try
         {
@@ -356,12 +404,34 @@ public sealed class ShowHub : Hub
                 return;
             }
 
+            var now = DateTimeOffset.UtcNow;
+            var blockOrSongChanged = state.CurrentSongId != request.SongId
+                || !string.Equals(state.CurrentBlockId, request.BlockId, StringComparison.Ordinal);
+
+            var blockProgress = ClampProgress(request.BlockProgress);
+            var scrollProgress = ClampProgress(request.ScrollProgress);
+            var senderDeviceId = request.SenderDeviceId ?? presence.DeviceId;
+
             // Never alters controllerUserId, controllerDeviceId, or controllerEpoch.
             state.CurrentSongId = request.SongId;
             state.CurrentBlockId = request.BlockId;
+            state.BlockProgress = blockProgress;
+            state.ScrollProgress = scrollProgress;
+            state.LastPositionSenderDeviceId = senderDeviceId;
             state.Seq++;
 
-            await _store.SaveLiveSessionAsync(state.ToLiveSessionEntity(), null, Context.ConnectionAborted);
+            var autoCue = state.TryTriggerAutoCue(auth.UserId, now);
+            if (autoCue is not null)
+            {
+                autoCueEvent = autoCue.Value.Cue;
+                await _store.SaveCueLogAsync(autoCue.Value.Log, Context.ConnectionAborted);
+            }
+
+            if (blockOrSongChanged || (now - state.LastDbPersistAt) >= TimeSpan.FromSeconds(1))
+            {
+                await _store.SaveLiveSessionAsync(state.ToLiveSessionEntity(), null, Context.ConnectionAborted);
+                state.LastDbPersistAt = now;
+            }
 
             positionEvent = new PositionChangedEvent(
                 state.ShowId,
@@ -373,7 +443,10 @@ public sealed class ShowHub : Hub
                 auth.UserName,
                 state.ControllerEpoch,
                 request.RequestId,
-                DateTimeOffset.UtcNow);
+                now,
+                blockProgress,
+                scrollProgress,
+                senderDeviceId);
         }
         finally
         {
@@ -385,6 +458,14 @@ public sealed class ShowHub : Hub
             await Clients.Group(ShowGroupName(request.ShowId)).SendAsync(
                 "PositionChanged",
                 positionEvent,
+                Context.ConnectionAborted);
+        }
+
+        if (autoCueEvent is not null)
+        {
+            await Clients.Group(ShowGroupName(request.ShowId)).SendAsync(
+                "CueFlashed",
+                autoCueEvent,
                 Context.ConnectionAborted);
         }
     }
@@ -408,7 +489,10 @@ public sealed class ShowHub : Hub
         await state.Gate.WaitAsync(Context.ConnectionAborted);
         try
         {
-            EnsureControllerOrAdminWithEpoch(state, presence, auth.Role, request.ControllerEpoch);
+            if (!PermissionEvaluator.CanControlPositionOrCues(auth.Status))
+            {
+                throw new HubException("Forbidden: active show participant required.");
+            }
 
             if (!state.TryMarkRequestProcessed(request.RequestId))
             {
@@ -478,7 +562,10 @@ public sealed class ShowHub : Hub
         await state.Gate.WaitAsync(Context.ConnectionAborted);
         try
         {
-            EnsureControllerOrAdminWithEpoch(state, presence, auth.Role, request.ControllerEpoch);
+            if (!PermissionEvaluator.CanControlPositionOrCues(auth.Status))
+            {
+                throw new HubException("Forbidden: active show participant required.");
+            }
 
             if (!state.TryMarkRequestProcessed(request.RequestId))
             {
@@ -502,9 +589,9 @@ public sealed class ShowHub : Hub
     {
         var (state, presence, auth) = await RequireActiveParticipantAsync(request.ShowId, Context.ConnectionAborted);
 
-        if (!PermissionEvaluator.CanHandOffControl(auth.Role, IsActiveController(state, presence)))
+        if (!PermissionEvaluator.CanControlPositionOrCues(auth.Status))
         {
-            throw new HubException("Forbidden: only the active Controller or Admin can hand off control.");
+            throw new HubException("Forbidden: active show participant required.");
         }
 
         var targetAuth = await _store.GetActiveGroupMemberAsync(state.GroupId, request.TargetUserId, Context.ConnectionAborted)
@@ -514,8 +601,6 @@ public sealed class ShowHub : Hub
         await state.Gate.WaitAsync(Context.ConnectionAborted);
         try
         {
-            EnsureControllerOrAdminWithEpoch(state, presence, auth.Role, request.ControllerEpoch);
-
             state.ControllerEpoch++;
             state.ControllerUserId = targetAuth.UserId;
             state.ControllerUserName = targetAuth.UserName;

@@ -17,6 +17,21 @@ public sealed class BlockStyleDto
     public string Align { get; set; } = "left";
 }
 
+public sealed class BlockCueDto
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    [JsonPropertyName("text")]
+    public string Text { get; set; } = string.Empty;
+
+    [JsonPropertyName("leadBlocks")]
+    public int LeadBlocks { get; set; } = 1;
+
+    [JsonPropertyName("ttlSeconds")]
+    public int TtlSeconds { get; set; } = 6;
+}
+
 public sealed class BlockDto
 {
     [JsonPropertyName("id")]
@@ -36,6 +51,9 @@ public sealed class BlockDto
 
     [JsonPropertyName("style")]
     public BlockStyleDto Style { get; set; } = new();
+
+    [JsonPropertyName("cue")]
+    public BlockCueDto? Cue { get; set; }
 }
 
 public sealed class SnapshotSongDto

@@ -17,7 +17,6 @@ import { useWakeLock } from '../components/show/useWakeLock';
 import { WaitingForShow } from '../components/show/WaitingForShow';
 import { ShowHeader } from '../components/show/ShowHeader';
 import { LyricsReader } from '../components/show/LyricsReader';
-import { ControllerBar } from '../components/show/ControllerBar';
 import { CueStrip } from '../components/show/CueStrip';
 import { SettingsDrawer } from '../components/show/SettingsDrawer';
 
@@ -41,29 +40,20 @@ export function ShowModePage() {
     contentVersion: liveContentVersion,
     songId: liveSongId,
     blockId: liveBlockId,
-    controllerUserId,
-    controllerUserName,
-    controllerDeviceId,
+    blockProgress: liveBlockProgress,
+    scrollProgress: liveScrollProgress,
+    seq: liveSeq,
+    senderDeviceId,
     activeCue,
     lastPositionAttribution,
     presence,
     followState,
-    isDetached,
-    pinnedDetached,
-    lastUserInteractionAt,
     connectToShow,
     startShow,
     endShow,
     setPosition,
-    requestSharedPosition,
     sendCue,
     clearCue,
-    handOffControl,
-    assignController,
-    takeControl,
-    markUserInteraction,
-    detachLocally,
-    jumpToLive,
     setCurrentUserId,
   } = useLiveStore();
 
@@ -71,22 +61,16 @@ export function ShowModePage() {
     theme,
     lyricFontSize,
     fontFamily,
-    autoCatchUpDelaySec,
-    artistSyncScroll,
     setTheme,
     increaseFontSize,
     decreaseFontSize,
     setFontFamily,
-    setAutoCatchUpDelaySec,
-    setArtistSyncScroll,
   } = useSettingsStore();
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [headerVisible, setHeaderVisible] = useState(true);
   const [offlineReaderOpened, setOfflineReaderOpened] = useState(false);
   const [isArmed, setIsArmed] = useState(false);
   const hasBeenLiveRef = useRef(false);
-  const headerHideTimerRef = useRef(null);
 
   const myDeviceId = getLocalDeviceId();
   const myUserId = user?.id || null;
@@ -97,7 +81,6 @@ export function ShowModePage() {
     }
   }, [myUserId, setCurrentUserId]);
 
-  // Track if session has entered live mode so a network drop never returns to Waiting screen
   useEffect(() => {
     if (liveStatus === 'live') {
       hasBeenLiveRef.current = true;
@@ -106,7 +89,6 @@ export function ShowModePage() {
     }
   }, [liveStatus]);
 
-  // Load Dexie cached snapshot first (works 100% offline), then fetch & connect SignalR
   useEffect(() => {
     if (!showId) return undefined;
     let cancelled = false;
@@ -130,7 +112,6 @@ export function ShowModePage() {
     };
   }, [showId, loadPreparedShow, fetchShow, connectToShow]);
 
-  // If online and server's published contentVersion is newer than our cached Dexie snapshot, refresh it
   useEffect(() => {
     if (!showId || connectionState !== 'connected' || !liveContentVersion) return;
     const cachedVersion = preparedShow?.snapshot?.contentVersion ?? 0;
@@ -139,7 +120,6 @@ export function ShowModePage() {
     }
   }, [showId, connectionState, liveContentVersion, preparedShow?.snapshot?.contentVersion, prepareDevice]);
 
-  // Resolve authoritative songs list: prefer prepared snapshot matching liveContentVersion, fallback to activeShow
   const songs = useMemo(() => {
     const snapSongs = preparedShow?.snapshot?.songs;
     const activeSongs = activeShow?.songs;
@@ -153,9 +133,12 @@ export function ShowModePage() {
   }, [preparedShow?.snapshot?.songs, activeShow?.songs]);
 
   const showTitle = preparedShow?.snapshot?.title || activeShow?.title || 'Sangat Live';
-  const effectiveVersion = liveContentVersion || preparedShow?.snapshot?.contentVersion || activeShow?.contentVersion || null;
+  const effectiveVersion =
+    liveContentVersion ||
+    preparedShow?.snapshot?.contentVersion ||
+    activeShow?.contentVersion ||
+    null;
 
-  // Determine role and controller authority
   const passRole = preparedShow?.showPass?.raw?.role || preparedShow?.showPass?.role;
   const myRole = useMemo(() => {
     const fromPresence = presence.find(
@@ -168,15 +151,6 @@ export function ShowModePage() {
   }, [presence, myDeviceId, myUserId, passRole, activeGroup?.members]);
 
   const isAdmin = myRole === 'admin';
-  const isActiveController = Boolean(
-    controllerUserId &&
-      controllerDeviceId &&
-      myUserId &&
-      controllerUserId === myUserId &&
-      controllerDeviceId === myDeviceId
-  );
-  const canControlShow = isAdmin || isActiveController;
-
   const isInReader = liveStatus === 'live' || hasBeenLiveRef.current || offlineReaderOpened;
 
   const {
@@ -192,55 +166,6 @@ export function ShowModePage() {
     setIsArmed(true);
   };
 
-  // Header auto-hide during live performance
-  const revealHeader = useCallback(() => {
-    setHeaderVisible(true);
-    clearTimeout(headerHideTimerRef.current);
-    headerHideTimerRef.current = setTimeout(() => {
-      setHeaderVisible(false);
-    }, 4000);
-  }, []);
-
-  useEffect(() => {
-    if (!isInReader) return undefined;
-    revealHeader();
-    return () => clearTimeout(headerHideTimerRef.current);
-  }, [isInReader, revealHeader]);
-
-  // Auto-catch-up timer when detached (default 10s, minimum 2s after last user interaction)
-  useEffect(() => {
-    if (
-      !isInReader ||
-      !isDetached ||
-      pinnedDetached ||
-      connectionState !== 'connected' ||
-      autoCatchUpDelaySec <= 0
-    ) {
-      return undefined;
-    }
-
-    const delayMs = Math.max(2000, autoCatchUpDelaySec * 1000);
-    const elapsedSinceTouch = Date.now() - lastUserInteractionAt;
-    const waitMs = Math.max(2000 - elapsedSinceTouch, delayMs - elapsedSinceTouch, 200);
-
-    const timer = setTimeout(() => {
-      // Double check user did not interact in the last 2s
-      if (Date.now() - useLiveStore.getState().lastUserInteractionAt >= 2000) {
-        jumpToLive();
-      }
-    }, waitMs);
-
-    return () => clearTimeout(timer);
-  }, [
-    isInReader,
-    isDetached,
-    pinnedDetached,
-    connectionState,
-    autoCatchUpDelaySec,
-    lastUserInteractionAt,
-    jumpToLive,
-  ]);
-
   const currentSongIndex = useMemo(() => {
     const idx = songs.findIndex((s) => s.id === liveSongId);
     return idx >= 0 ? idx : 0;
@@ -248,10 +173,10 @@ export function ShowModePage() {
 
   const currentSong = songs[currentSongIndex] || null;
 
-  const moveControllerPosition = useCallback(
+  const syncToTarget = useCallback(
     async (target) => {
       if (!target || connectionState !== 'connected') return;
-      await setPosition(target.songId, target.blockId).catch(() => {});
+      await setPosition(target.songId, target.blockId, 0, 0).catch(() => {});
     },
     [connectionState, setPosition]
   );
@@ -260,32 +185,37 @@ export function ShowModePage() {
     const target =
       findNextLinePosition(songs, liveSongId, liveBlockId, 1) ||
       (songs[0] ? { songId: songs[0].id, blockId: getFirstNavigableBlockId(songs[0]) } : null);
-    if (target?.blockId) moveControllerPosition(target);
-  }, [songs, liveSongId, liveBlockId, moveControllerPosition]);
+    if (target?.blockId) syncToTarget(target);
+  }, [songs, liveSongId, liveBlockId, syncToTarget]);
 
   const handlePrevLine = useCallback(() => {
     const target = findNextLinePosition(songs, liveSongId, liveBlockId, -1);
-    if (target?.blockId) moveControllerPosition(target);
-  }, [songs, liveSongId, liveBlockId, moveControllerPosition]);
+    if (target?.blockId) syncToTarget(target);
+  }, [songs, liveSongId, liveBlockId, syncToTarget]);
 
   const handleNextSection = useCallback(() => {
     const target = findNextSectionPosition(songs, liveSongId, liveBlockId, 1);
-    if (target?.blockId) moveControllerPosition(target);
-  }, [songs, liveSongId, liveBlockId, moveControllerPosition]);
+    if (target?.blockId) syncToTarget(target);
+  }, [songs, liveSongId, liveBlockId, syncToTarget]);
 
   const handlePrevSection = useCallback(() => {
     const target = findNextSectionPosition(songs, liveSongId, liveBlockId, -1);
-    if (target?.blockId) moveControllerPosition(target);
-  }, [songs, liveSongId, liveBlockId, moveControllerPosition]);
+    if (target?.blockId) syncToTarget(target);
+  }, [songs, liveSongId, liveBlockId, syncToTarget]);
 
   const handleNextSong = useCallback(() => {
     const target = findNextSongPosition(songs, liveSongId, 1);
-    if (target?.blockId) moveControllerPosition(target);
-  }, [songs, liveSongId, moveControllerPosition]);
+    if (target?.blockId) syncToTarget(target);
+  }, [songs, liveSongId, syncToTarget]);
 
-  // Keyboard shortcuts for Controller / Admin (plus foot-pedal support)
+  const handlePrevSong = useCallback(() => {
+    const target = findNextSongPosition(songs, liveSongId, -1);
+    if (target?.blockId) syncToTarget(target);
+  }, [songs, liveSongId, syncToTarget]);
+
+  // Keyboard shortcuts available to all approved participants in Show Mode
   useEffect(() => {
-    if (!isInReader || !canControlShow || settingsOpen) return undefined;
+    if (!isInReader || settingsOpen) return undefined;
 
     const onKeyDown = (e) => {
       const tag = e.target?.tagName?.toLowerCase();
@@ -331,7 +261,6 @@ export function ShowModePage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     isInReader,
-    canControlShow,
     settingsOpen,
     connectionState,
     handleNextLine,
@@ -341,14 +270,6 @@ export function ShowModePage() {
     handleNextSong,
     sendCue,
   ]);
-
-  const handleArtistStep = async (direction) => {
-    if (connectionState !== 'connected') return;
-    const target = findNextLinePosition(songs, liveSongId, liveBlockId, direction);
-    if (target?.blockId) {
-      await requestSharedPosition(target.songId, target.blockId).catch(() => {});
-    }
-  };
 
   if (!isInReader) {
     return (
@@ -360,7 +281,7 @@ export function ShowModePage() {
         followState={followState}
         liveStatus={liveStatus}
         presence={presence}
-        canControlShow={canControlShow}
+        canControlShow={isAdmin}
         isArmed={isArmed}
         isFullscreen={isFullscreen}
         wakeLockStatus={wakeLockStatus}
@@ -376,7 +297,6 @@ export function ShowModePage() {
 
   return (
     <div
-      onMouseMove={revealHeader}
       className={`h-screen w-screen overflow-hidden flex flex-col select-none ${
         theme === 'light' ? 'bg-slate-50 text-slate-900' : 'bg-zinc-950 text-zinc-100'
       }`}
@@ -388,55 +308,31 @@ export function ShowModePage() {
         contentVersion={effectiveVersion}
         connectionState={connectionState}
         followState={followState}
-        controllerUserName={controllerUserName}
-        isActiveController={isActiveController}
-        isAdmin={isAdmin}
         lastPositionAttribution={lastPositionAttribution}
-        artistSyncScroll={artistSyncScroll}
-        isVisible={headerVisible}
+        presence={presence}
+        activeCue={activeCue}
         theme={theme}
+        onPrevSong={handlePrevSong}
+        onNextSong={handleNextSong}
+        onSendCue={sendCue}
+        onClearCue={clearCue}
         onOpenSettings={() => setSettingsOpen(true)}
-        onReveal={revealHeader}
       />
 
       <LyricsReader
         songs={songs}
         liveSongId={liveSongId || songs[0]?.id || null}
         liveBlockId={liveBlockId || getFirstNavigableBlockId(songs[0])}
+        liveBlockProgress={liveBlockProgress}
+        liveScrollProgress={liveScrollProgress}
+        liveSeq={liveSeq}
+        senderDeviceId={senderDeviceId}
+        myDeviceId={myDeviceId}
         connectionState={connectionState}
-        followState={followState}
-        isDetached={isDetached}
-        lastUserInteractionAt={lastUserInteractionAt}
-        canControlShow={canControlShow}
-        artistSyncScroll={artistSyncScroll}
         theme={theme}
         lyricFontSize={lyricFontSize}
         fontFamily={fontFamily}
-        onUserInteraction={markUserInteraction}
-        onDetachLocally={detachLocally}
-        onJumpToLive={jumpToLive}
-        onControllerSelectBlock={setPosition}
-        onRequestSharedPosition={requestSharedPosition}
-        onRevealHeader={revealHeader}
-      />
-
-      <ControllerBar
-        canControlShow={canControlShow}
-        artistSyncScroll={artistSyncScroll}
-        connectionState={connectionState}
-        presence={presence}
-        activeCue={activeCue}
-        theme={theme}
-        onPrevSection={handlePrevSection}
-        onPrevLine={handlePrevLine}
-        onNextLine={handleNextLine}
-        onNextSection={handleNextSection}
-        onNextSong={handleNextSong}
-        onSendCue={sendCue}
-        onClearCue={clearCue}
-        onToggleArtistSyncScroll={setArtistSyncScroll}
-        onArtistPrevLine={() => handleArtistStep(-1)}
-        onArtistNextLine={() => handleArtistStep(1)}
+        onSyncScroll={setPosition}
       />
 
       <CueStrip activeCue={activeCue} theme={theme} />
@@ -447,28 +343,19 @@ export function ShowModePage() {
         theme={theme}
         lyricFontSize={lyricFontSize}
         fontFamily={fontFamily}
-        autoCatchUpDelaySec={autoCatchUpDelaySec}
-        artistSyncScroll={artistSyncScroll}
         wakeLockStatus={wakeLockStatus}
         isFullscreen={isFullscreen}
         isAdmin={isAdmin}
-        isActiveController={isActiveController}
-        canControlShow={canControlShow}
-        controllerUserName={controllerUserName}
-        controllerDeviceId={controllerDeviceId}
-        presence={presence}
         connectionState={connectionState}
+        activeCue={activeCue}
         onSetTheme={setTheme}
         onIncreaseFont={increaseFontSize}
         onDecreaseFont={decreaseFontSize}
         onSetFontFamily={setFontFamily}
-        onSetAutoCatchUpDelay={setAutoCatchUpDelaySec}
-        onSetArtistSyncScroll={setArtistSyncScroll}
         onAcquireWakeLock={acquireWakeLock}
         onToggleFullscreen={toggleFullscreen}
-        onTakeControl={takeControl}
-        onAssignController={assignController}
-        onHandOffControl={handOffControl}
+        onSendCue={sendCue}
+        onClearCue={clearCue}
         onEndShow={endShow}
         onExitShowMode={() => {
           setSettingsOpen(false);

@@ -79,6 +79,19 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<SangatDbContext>();
     db.Database.EnsureCreated();
+
+    if (!db.Users.Any(u => u.GoogleSub == AuthEndpoints.DevAdminGoogleSub))
+    {
+        db.Users.Add(new Sangat.Domain.User
+        {
+            Id = Guid.NewGuid(),
+            GoogleSub = AuthEndpoints.DevAdminGoogleSub,
+            Email = AuthEndpoints.DevAdminEmail,
+            Name = AuthEndpoints.DevAdminName,
+            CreatedAt = DateTimeOffset.UtcNow
+        });
+        db.SaveChanges();
+    }
 }
 
 app.UseCors("SangatCors");

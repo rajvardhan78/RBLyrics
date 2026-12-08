@@ -8,7 +8,10 @@ import {
   BLOCK_TYPE_OPTIONS,
   createBlock,
   getBlockColorHex,
+  getDefaultCueText,
+  hexToRgba,
   normalizeBlocks,
+  resolveBlockHighlightHex,
   splitLinesToBlocks,
   splitStanzas,
   splitStanzasToBlocks,
@@ -300,5 +303,141 @@ describe('EditorPage integration', () => {
     const blockEl = textEl.closest('[lang="mr"]');
     expect(blockEl.className).toContain('whitespace-pre-line');
     expect(textEl.textContent).toBe('ओळ १\nओळ २\nओळ ३');
+  });
+
+  it('normalizes block Auto Cue metadata and computes default cue text', () => {
+    const blk = createBlock('line', {
+      text: 'पहिली ओळ\nदुसरी ओळ',
+      cue: {
+        enabled: true,
+        text: 'क\u093C'.repeat(30),
+        leadBlocks: 9,
+        ttlSeconds: 99,
+      },
+    });
+    expect(getDefaultCueText(blk)).toBe('पहिली ओळ');
+    expect(blk.cue.enabled).toBe(true);
+    expect(blk.cue.text.length).toBeLessThanOrEqual(48);
+    expect(blk.cue.text).toBe(blk.cue.text.normalize('NFC'));
+    expect(blk.cue.leadBlocks).toBe(5);
+    expect(blk.cue.ttlSeconds).toBe(30);
+  });
+
+  it('toggles Auto Cue in Inspector, edits cue text/leadBlocks, lists in Song Cue Sequence, and autosaves', async () => {
+    const updateSongMock = useShowStore.getState().updateSong;
+    renderEditor();
+
+    fireEvent.click(screen.getByTestId('editor-block-blk-2'));
+    fireEvent.click(screen.getByTestId('inspector-cue-toggle'));
+
+    expect(screen.getByTestId('block-cue-badge-blk-2')).toBeTruthy();
+    expect(screen.getByTestId('cue-sequence-item-blk-2')).toBeTruthy();
+
+    fireEvent.change(screen.getByTestId('inspector-cue-text'), {
+      target: { value: 'पुन्हा घ्या' },
+    });
+    fireEvent.click(screen.getByTestId('inspector-cue-lead-2'));
+    fireEvent.click(screen.getByTestId('inspector-cue-ttl-10'));
+
+    expect(screen.getByTestId('block-cue-badge-blk-2').textContent).toContain('Cue (-2)');
+    expect(screen.getByTestId('block-cue-badge-blk-2').textContent).toContain('पुन्हा घ्या');
+
+    await act(async () => {
+      vi.advanceTimersByTime(2100);
+    });
+    expect(updateSongMock).toHaveBeenCalledTimes(1);
+    const [, payload] = updateSongMock.mock.calls[0];
+    expect(payload.content[1].cue).toEqual({
+      enabled: true,
+      text: 'पुन्हा घ्या',
+      leadBlocks: 2,
+      ttlSeconds: 10,
+    });
+  });
+
+  it('triggers ShowPreviewPane Auto Cue Strip when preceding block is selected and re-arms on step-away', () => {
+    const blocks = [
+      createBlock('section', { id: 'p-1', text: 'मुखडा' }),
+      createBlock('line', { id: 'p-2', text: 'ओळ १' }),
+      createBlock('line', {
+        id: 'p-3',
+        text: 'ओळ २',
+        cue: { enabled: true, text: 'हळू', leadBlocks: 1, ttlSeconds: 6 },
+      }),
+    ];
+
+    const { rerender } = render(
+      <ShowPreviewPane songTitle="Abhang" blocks={blocks} activeBlockId="p-1" theme="dark" />
+    );
+    expect(screen.queryByTestId('preview-cue-strip')).toBeNull();
+
+    // Moving to p-2 (1 block before p-3) triggers Auto Cue Strip
+    rerender(
+      <ShowPreviewPane songTitle="Abhang" blocks={blocks} activeBlockId="p-2" theme="dark" />
+    );
+    const strip = screen.getByTestId('preview-cue-strip');
+    expect(strip.textContent).toContain('AUTO CUE');
+    expect(strip.textContent).toContain('हळू');
+
+    // Dismissing and stepping onto p-3 should NOT duplicate trigger in same pass
+    fireEvent.click(screen.getByLabelText('Dismiss cue preview'));
+    expect(screen.queryByTestId('preview-cue-strip')).toBeNull();
+
+    rerender(
+      <ShowPreviewPane songTitle="Abhang" blocks={blocks} activeBlockId="p-3" theme="dark" />
+    );
+    expect(screen.queryByTestId('preview-cue-strip')).toBeNull();
+
+    // Stepping back out of window (p-1) and re-entering (p-2) re-arms Auto Cue
+    rerender(
+      <ShowPreviewPane songTitle="Abhang" blocks={blocks} activeBlockId="p-1" theme="dark" />
+    );
+    rerender(
+      <ShowPreviewPane songTitle="Abhang" blocks={blocks} activeBlockId="p-2" theme="dark" />
+    );
+    expect(screen.getByTestId('preview-cue-strip').textContent).toContain('हळू');
+  });
+
+  it('styles active block highlight dynamically to match white (default), red (rose), and yellow (amber/gold) lyrics', () => {
+    const whiteBlk = createBlock('line', { id: 'c-white', text: 'White line', style: { color: 'default' } });
+    const redBlk = createBlock('line', { id: 'c-red', text: 'Red line', style: { color: 'rose' } });
+    const amberBlk = createBlock('line', { id: 'c-amber', text: 'Amber line', style: { color: 'amber' } });
+    const goldBlk = createBlock('line', { id: 'c-gold', text: 'Gold line', style: { color: 'gold' } });
+    const inlineRoseBlk = createBlock('line', {
+      id: 'c-inline-rose',
+      text: 'Inline rose',
+      html: '<p><span style="color: var(--sangat-color-rose)">Inline rose</span></p>',
+      style: { color: 'default' },
+    });
+
+    expect(resolveBlockHighlightHex(whiteBlk, 'dark')).toBe('#f8fafc');
+    expect(resolveBlockHighlightHex(redBlk, 'dark')).toBe('#fb7185');
+    expect(resolveBlockHighlightHex(amberBlk, 'dark')).toBe('#fbbf24');
+    expect(resolveBlockHighlightHex(goldBlk, 'dark')).toBe('#fde047');
+    expect(resolveBlockHighlightHex(inlineRoseBlk, 'dark')).toBe('#fb7185');
+    expect(hexToRgba('#fb7185', 0.14)).toBe('rgba(251, 113, 133, 0.14)');
+
+    const allBlocks = [whiteBlk, redBlk, amberBlk, goldBlk];
+    const { rerender } = render(
+      <ShowPreviewPane songTitle="Colors" blocks={allBlocks} activeBlockId="c-white" theme="dark" />
+    );
+
+    const whiteEl = screen.getByTestId('preview-block-c-white');
+    expect(whiteEl.style.backgroundColor).toBe('rgba(248, 250, 252, 0.14)');
+    expect(whiteEl.style.borderLeftColor).toBe('rgb(248, 250, 252)');
+
+    rerender(
+      <ShowPreviewPane songTitle="Colors" blocks={allBlocks} activeBlockId="c-red" theme="dark" />
+    );
+    const redEl = screen.getByTestId('preview-block-c-red');
+    expect(redEl.style.backgroundColor).toBe('rgba(251, 113, 133, 0.14)');
+    expect(redEl.style.borderLeftColor).toBe('rgb(251, 113, 133)');
+
+    rerender(
+      <ShowPreviewPane songTitle="Colors" blocks={allBlocks} activeBlockId="c-gold" theme="dark" />
+    );
+    const goldEl = screen.getByTestId('preview-block-c-gold');
+    expect(goldEl.style.backgroundColor).toBe('rgba(253, 224, 71, 0.14)');
+    expect(goldEl.style.borderLeftColor).toBe('rgb(253, 224, 71)');
   });
 });

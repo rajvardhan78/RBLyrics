@@ -12,6 +12,7 @@ import {
   ChevronDown,
   Bold as BoldIcon,
   Trash2,
+  Bell,
 } from 'lucide-react';
 import {
   BLOCK_COLOR_PRESETS,
@@ -20,6 +21,7 @@ import {
   escapeHtml,
   getBlockColorHex,
   getBlockTypeOption,
+  getDefaultCueText,
   splitStanzas,
 } from './blockSchema';
 import SlashMenu, { filterSlashOptions } from './SlashMenu';
@@ -56,6 +58,7 @@ export default function BlockItem({
   onPasteLines,
   onMoveFocus,
   onDeleteBlock,
+  onChangeCue,
 }) {
   const {
     attributes,
@@ -381,6 +384,26 @@ export default function BlockItem({
     editor.chain().focus().setColor(`var(--sangat-color-${colorKey})`).run();
   };
 
+  const cueEnabled = Boolean(block.cue?.enabled && block.type !== 'spacer');
+  const cueLead = block.cue?.leadBlocks ?? 1;
+  const cueLabel = (block.cue?.text || '').trim() || getDefaultCueText(block);
+
+  const handleToggleBlockCue = (e) => {
+    e.stopPropagation();
+    if (readOnly || block.type === 'spacer') return;
+    if (cueEnabled) {
+      onChangeCue?.(block.id, { ...block.cue, enabled: false });
+    } else {
+      onChangeCue?.(block.id, {
+        enabled: true,
+        text: block.cue?.text?.trim() ? block.cue.text : getDefaultCueText(block),
+        leadBlocks: block.cue?.leadBlocks ?? 1,
+        ttlSeconds: block.cue?.ttlSeconds ?? 6,
+      });
+    }
+    onSelect?.(block.id);
+  };
+
   return (
     <div
       ref={setNodeRef}
@@ -442,6 +465,27 @@ export default function BlockItem({
             >
               <GripVertical className="h-3.5 w-3.5" />
             </button>
+
+            {block.type !== 'spacer' && (
+              <button
+                type="button"
+                title={cueEnabled ? 'Remove from Auto Cue Sequence' : 'Add to Auto Cue Sequence'}
+                aria-label={cueEnabled ? 'Remove from Auto Cue Sequence' : 'Add to Auto Cue Sequence'}
+                data-testid={`block-cue-toggle-${block.id}`}
+                onClick={handleToggleBlockCue}
+                className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors ${
+                  cueEnabled
+                    ? isDark
+                      ? 'bg-violet-500/25 text-violet-300 ring-1 ring-violet-400/40'
+                      : 'bg-violet-100 text-violet-700 ring-1 ring-violet-400/50'
+                    : isDark
+                      ? 'text-slate-500 hover:bg-slate-700 hover:text-violet-300'
+                      : 'text-slate-400 hover:bg-slate-200 hover:text-violet-700'
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5" />
+              </button>
+            )}
           </>
         )}
 
@@ -612,6 +656,27 @@ export default function BlockItem({
             }}
           >
             <EditorContent editor={editor} />
+          </div>
+        )}
+
+        {cueEnabled && (
+          <div
+            data-testid={`block-cue-badge-${block.id}`}
+            className={`mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+              isDark
+                ? 'border-violet-400/35 bg-violet-500/15 text-violet-200'
+                : 'border-violet-300 bg-violet-100 text-violet-800'
+            }`}
+          >
+            <Bell className="h-3 w-3 shrink-0 text-violet-400" />
+            <span className="shrink-0 font-semibold">
+              Cue ({cueLead === 0 ? 'here' : `-${cueLead}`})
+            </span>
+            {cueLabel && (
+              <span lang="mr" className="truncate opacity-85">
+                : {cueLabel}
+              </span>
+            )}
           </div>
         )}
 

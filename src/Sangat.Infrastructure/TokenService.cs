@@ -16,6 +16,7 @@ public sealed class AuthOptions
     public string SigningKey { get; set; } = "SangatLive-Dev-Only-Signing-Key-Change-In-Production-Min32Bytes!";
     public string GoogleClientId { get; set; } = string.Empty;
     public bool AllowDevLogin { get; set; } = false;
+    public bool AllowNameLogin { get; set; } = true;
     public int AccessTokenMinutes { get; set; } = 60;
     public int RefreshTokenDays { get; set; } = 30;
     public int ShowPassHours { get; set; } = 48;

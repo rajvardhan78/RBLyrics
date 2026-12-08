@@ -9,6 +9,27 @@ import {
 
 const initialStored = getStoredAuth();
 
+async function performAuth(set, requestFn, fallbackError) {
+  set({ isLoading: true, error: null });
+  try {
+    const data = await requestFn();
+    setStoredAuth(data);
+    set({
+      user: data.user,
+      accessToken: data.accessToken,
+      refreshToken: data.refreshToken,
+      expiresAt: data.expiresAt,
+      deviceId: data.deviceId || getLocalDeviceId(),
+      isAuthenticated: true,
+      isLoading: false,
+    });
+    return data;
+  } catch (err) {
+    set({ isLoading: false, error: err.message || fallbackError });
+    throw err;
+  }
+}
+
 export const useAuthStore = create((set, get) => ({
   user: initialStored.user,
   accessToken: initialStored.accessToken,
@@ -52,47 +73,17 @@ export const useAuthStore = create((set, get) => ({
     }
   },
 
-  loginWithGoogle: async (idToken) => {
-    set({ isLoading: true, error: null });
-    try {
-      const data = await authApi.googleLogin(idToken);
-      setStoredAuth(data);
-      set({
-        user: data.user,
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken,
-        expiresAt: data.expiresAt,
-        deviceId: data.deviceId || getLocalDeviceId(),
-        isAuthenticated: true,
-        isLoading: false,
-      });
-      return data;
-    } catch (err) {
-      set({ isLoading: false, error: err.message || 'Google sign-in failed' });
-      throw err;
-    }
-  },
+  loginWithGoogle: (idToken) =>
+    performAuth(set, () => authApi.googleLogin(idToken), 'Google sign-in failed'),
 
-  devLogin: async ({ email, name, googleSub }) => {
-    set({ isLoading: true, error: null });
-    try {
-      const data = await authApi.devLogin({ email, name, googleSub });
-      setStoredAuth(data);
-      set({
-        user: data.user,
-        accessToken: data.accessToken,
-        refreshToken: data.refreshToken,
-        expiresAt: data.expiresAt,
-        deviceId: data.deviceId || getLocalDeviceId(),
-        isAuthenticated: true,
-        isLoading: false,
-      });
-      return data;
-    } catch (err) {
-      set({ isLoading: false, error: err.message || 'Dev login failed' });
-      throw err;
-    }
-  },
+  nameLogin: (name) =>
+    performAuth(set, () => authApi.nameLogin({ name }), 'Name sign-in failed'),
+
+  devAdminLogin: () =>
+    performAuth(set, () => authApi.devAdminLogin(), 'Dev Admin sign-in failed'),
+
+  devLogin: ({ email, name, googleSub }) =>
+    performAuth(set, () => authApi.devLogin({ email, name, googleSub }), 'Dev login failed'),
 
   logout: async () => {
     const { refreshToken } = get();

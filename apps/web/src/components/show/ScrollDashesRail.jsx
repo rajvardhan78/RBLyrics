@@ -1,5 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { getSongBlocks, isNavigableBlock } from './showStyles';
+import { Bell } from 'lucide-react';
+import {
+  getSongBlocks,
+  hexToRgba,
+  isNavigableBlock,
+  resolveBlockHighlightHex,
+} from './showStyles';
 
 export function ScrollDashesRail({
   song,
@@ -68,6 +74,7 @@ export function ScrollDashesRail({
             {sections.map((sec) => {
               const isCurrent = sec.id === activeBlockId;
               const isSelected = sec.id === selectedBlockId && sec.id !== activeBlockId;
+              const secColor = resolveBlockHighlightHex(sec, theme);
               return (
                 <button
                   key={sec.id}
@@ -77,19 +84,31 @@ export function ScrollDashesRail({
                     setExpanded(false);
                   }}
                   lang="mr"
-                  className={`w-full text-left rounded-xl px-2.5 py-2 text-xs sm:text-sm font-medium truncate transition ${
+                  style={
                     isCurrent
-                      ? 'bg-amber-500 text-zinc-950 font-semibold'
+                      ? {
+                          backgroundColor: hexToRgba(secColor, 0.22),
+                          borderColor: secColor,
+                          color: secColor,
+                        }
+                      : undefined
+                  }
+                  className={`w-full text-left rounded-xl px-2.5 py-2 text-xs sm:text-sm font-medium flex items-center justify-between gap-1.5 border transition ${
+                    isCurrent
+                      ? 'font-semibold'
                       : isSelected
                         ? isLight
-                          ? 'bg-sky-100 text-sky-900'
-                          : 'bg-sky-500/20 text-sky-200'
+                          ? 'bg-sky-100 text-sky-900 border-sky-300'
+                          : 'bg-sky-500/20 text-sky-200 border-sky-400/40'
                         : isLight
-                          ? 'hover:bg-slate-100 text-slate-800'
-                          : 'hover:bg-zinc-800 text-zinc-200'
+                          ? 'border-transparent hover:bg-slate-100 text-slate-800'
+                          : 'border-transparent hover:bg-zinc-800 text-zinc-200'
                   }`}
                 >
-                  {sec.text || (sec.type === 'heading' ? 'Heading' : 'Section')}
+                  <span className="truncate">
+                    {sec.text || (sec.type === 'heading' ? 'Heading' : 'Section')}
+                  </span>
+                  {sec.cue?.enabled && <Bell className="h-3 w-3 shrink-0 opacity-75" />}
                 </button>
               );
             })}
@@ -111,24 +130,38 @@ export function ScrollDashesRail({
           const isSection = block.type === 'section' || block.type === 'heading';
           const isActive = block.id === activeBlockId;
           const isSelected = block.id === selectedBlockId && !isActive;
+          const hasCue = Boolean(block.cue?.enabled);
+          const activeColor = isActive ? resolveBlockHighlightHex(block, theme) : null;
 
           return (
             <button
               key={block.id}
               type="button"
               onClick={() => onSelectBlock?.(block)}
-              title={block.text || block.type}
+              title={`${block.text || block.type}${hasCue ? ' (Auto Cue)' : ''}`}
               aria-label={`Jump to ${block.type}: ${block.text || ''}`}
-              className="group py-[2px] pl-2 pr-0.5 flex items-center justify-end focus:outline-none"
+              className="group py-[2px] pl-2 pr-0.5 flex items-center justify-end gap-1 focus:outline-none"
             >
+              {hasCue && (
+                <span
+                  data-testid="rail-cue-dot"
+                  className="h-1.5 w-1.5 rounded-full bg-violet-400 shrink-0"
+                />
+              )}
               <span
+                style={
+                  isActive && activeColor
+                    ? {
+                        backgroundColor: activeColor,
+                        boxShadow: `0 0 8px ${hexToRgba(activeColor, 0.65)}`,
+                      }
+                    : undefined
+                }
                 className={`block rounded-full transition-all duration-150 ${
                   isSection ? 'h-[3px] w-5 sm:w-6' : 'h-[2px] w-2.5 sm:w-3'
                 } ${
                   isActive
-                    ? isLight
-                      ? 'bg-amber-600 w-7 shadow-sm shadow-amber-500/50'
-                      : 'bg-amber-400 w-7 shadow-sm shadow-amber-400/60'
+                    ? 'w-7'
                     : isSelected
                       ? 'bg-sky-400 w-5'
                       : isSection

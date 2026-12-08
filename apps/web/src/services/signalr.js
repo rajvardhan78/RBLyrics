@@ -229,21 +229,44 @@ class ShowHubClient {
     });
   }
 
-  setPosition({ showId, songId, blockId, controllerEpoch, requestId }) {
+  setPosition({
+    showId,
+    songId,
+    blockId,
+    blockProgress = 0,
+    scrollProgress = 0,
+    senderDeviceId,
+    controllerEpoch = 0,
+    requestId,
+  }) {
     return this.invoke('SetPosition', {
       showId,
       songId,
       blockId,
-      controllerEpoch,
+      blockProgress,
+      scrollProgress,
+      senderDeviceId: senderDeviceId || getLocalDeviceId(),
+      controllerEpoch: controllerEpoch ?? 0,
       requestId: requestId || createRequestId(),
     });
   }
 
-  requestSharedPosition({ showId, songId, blockId, requestId }) {
+  requestSharedPosition({
+    showId,
+    songId,
+    blockId,
+    blockProgress = 0,
+    scrollProgress = 0,
+    senderDeviceId,
+    requestId,
+  }) {
     return this.invoke('RequestSharedPosition', {
       showId,
       songId,
       blockId,
+      blockProgress,
+      scrollProgress,
+      senderDeviceId: senderDeviceId || getLocalDeviceId(),
       requestId: requestId || createRequestId(),
     });
   }

@@ -9,10 +9,10 @@ Tailored for **Admin & Keyboardist (Laptops)** and **Singers (Android Tablets)**
 
 | Person / Device | Typical Hardware | Primary Role | Key Responsibilities |
 |---|---|---|---|
-| **Admin** | Windows / Mac Laptop | `admin` | Manages group, approves members, edits/publishes shows, runs Ready Board, assigns Controller, can start/end Showtime or take control anytime. |
-| **Keyboardist** | Windows / Mac Laptop (optional foot pedal) | `editor` or `singer` (often assigned **Active Controller** during the show) | Can hold the **Controller** lease for a show to advance lines/sections/songs (`Space`/`ArrowRight`/`PageDown`/foot pedal) and flash cues. |
-| **Singers / Artists** | Android Tablets (PWA or Capacitor app) | `singer` | Follow synced lyrics hands-free, scroll locally (`Live-Detached`), or explicitly sync everyone to a line/stanza (`Sync everyone here` / `Artist Sync-Scroll`). |
-| **Host Laptop** *(Local Mode only)* | Windows x64 Laptop | Infrastructure only (`Sangat.Host`) | Runs the local web/SignalR server on Wi-Fi port `5055`. **Hosting alone does not make the laptop the Controller.** |
+| **Admin** | Windows / Mac Laptop | `admin` | Manages group, approves members, edits/publishes shows, checks Ready Board, starts/ends Showtime, and shares live scroll & cue sync with everyone. |
+| **Keyboardist** | Windows / Mac Laptop (optional foot pedal) | `editor` or `singer` | Scrolls or uses keyboard/foot-pedal shortcuts (`Space`/`ArrowRight`/`PageDown`) in Show Mode so all band devices smoothly glide in sync, and can send cues. |
+| **Singers / Artists** | Android Tablets (PWA or Capacitor app) | `singer` | Everyone approved in the group has live scroll sync access — scroll smoothly on any tablet to move everyone in sync, or read offline if disconnected. |
+| **Host Laptop** *(Local Mode only)* | Windows x64 Laptop | Infrastructure only (`Sangat.Host`) | Runs the local web/SignalR server on Wi-Fi port `5055`. |
 
 > **Important:** A show runs in **one mode** for the entire live session — either **Local Mode** or **Cloud Mode**. Never mix Cloud and Local clients in the same live session.
 
@@ -82,7 +82,7 @@ On startup, Sangat Host:
    - Setting `Local Host URL` to `http://<laptop-ip>:5055` under **Device Name & Local Host (LAN) Settings** on `/login`.
 5. **Security & Crash Recovery:**
    - Sangat Host verifies each device's 48-hour `ShowPass` offline against `bundle.verificationKey.publicKeyPem` and `bundle.allowlist` (removed members are rejected with `AccessRevoked` / `403`).
-   - Live session state (`songId`, `blockId`, `seq`, `controllerUserId`, `controllerDeviceId`, `controllerEpoch`, `status`, readiness, cue logs) is saved atomically to disk **every 2 seconds** and automatically restored if Sangat Host restarts.
+   - Live session state (`songId`, `blockId`, `blockProgress`, `scrollProgress`, `seq`, `status`, readiness, cue logs) is saved atomically to disk **every 2 seconds** and automatically restored if Sangat Host restarts.
    - Lyrics are strictly **read-only** in Local Mode (`409 Conflict` on edit/publish routes).
 
 ---
@@ -123,7 +123,7 @@ Use **Cloud Mode** when all devices have reliable internet access (rehearsals, r
 
 ### Laptops (Admin & Keyboardist)
 - **Browser / PWA:** Use **Chrome** or **Microsoft Edge**. Over HTTPS (or `localhost`), click **Install Sangat Live** in the address bar to run in a clean standalone window.
-- **Controller Keyboard Shortcuts & Foot Pedals:** When your laptop holds the **Active Controller** lease (or you are **Admin**) inside Show Mode:
+- **Show Mode Keyboard Shortcuts & Foot Pedals:** Every approved group member connected to Show Mode can navigate with keyboard shortcuts or USB/Bluetooth foot pedals:
 
 | Key | Action | Notes |
 |---|---|---|
@@ -182,17 +182,18 @@ Then apply the templates in `apps/mobile/native-templates/android/`:
 ## 3. Step-by-Step Usage Manual
 
 ### Step 1: Sign In (`/login`)
-- **Production:** Click **Sign in with Google**.
-- **Local Dev / Testing (when no Google Client ID is configured):** Pick a one-click demo account (`Raj (Admin)`, `Meera (Singer)`, `Kabir (Editor)`) or enter any custom Name + Email.
-- Optionally expand **Device Name & Local Host (LAN) Settings** to give this tablet/laptop a recognizable name on the Ready Board (e.g., `Meera's Tab S9` or `Keyboardist Laptop`).
+- **Hardcoded Dev Admin (1-Click):** Click **Continue as Dev Admin (Raj)** (`POST /api/auth/dev-admin`) to sign in immediately as the built-in admin account (`raj@ritualbox.local`) and manage groups, approvals, and shows.
+- **Name-Only Onboarding (Recommended for Band Members):** Enter **Your Name** (e.g. `Meera`) — no Gmail popup or email required — and click **Continue** (`POST /api/auth/name-login`).
+- **Optional Google Sign-In:** When `VITE_GOOGLE_CLIENT_ID` is configured, an optional **Sign in with Google** button also appears below the name form.
+- Optionally expand **Device Name & Local Host (LAN) Settings** to give this tablet/laptop a recognizable name on the Ready Board (e.g., `Meera's Tab S9` or `Keyboardist Laptop`) or set a custom `Local Host URL`.
 
 ### Step 2: Create or Join a Group (`/groups`)
 - **Admin:** Enter a group name and click **Create Group**. Sangat Live generates a permanent **10-character unambiguous join code** formatted as `xxx-xxxx-xxx` (excludes confusing `0/O`, `1/I/L`). Share this code with the band.
 - **Singers & Keyboardist:** Enter the `xxx-xxxx-xxx` code and click **Request to Join** (rate-limited to 5 attempts/minute per user and IP; entering the code creates a *Pending* request only).
-- **Admin Approval & Roles:** In the Group panel, approve each pending member as:
-  - `Admin` — Full group, show, controller, and Showtime authority.
-  - `Editor` — Can create/edit/publish songs and shows before Showtime.
-  - `Singer` — Read-only lyrics prep, Show Mode viewer, and Singer Shared Navigation.
+- **Admin Approval & Roles:** While viewing an active group, the Admin view refreshes automatically every 5 seconds so new join requests appear promptly. Approve each pending member as:
+  - `Admin` — Full group, show, and Showtime (`Start`/`End`) authority, plus live scroll & cue sync.
+  - `Editor` — Can create/edit/publish songs and shows before Showtime, plus live scroll & cue sync.
+  - `Singer` — Read-only lyrics prep, plus live scroll & cue sync during Showtime.
 - Admin can change roles, rotate the join code, or remove a member anytime (removing a member revokes access and immediately disconnects active SignalR sessions).
 
 ### Step 3: Edit & Publish Lyrics (`/shows/:showId/editor`)
@@ -209,36 +210,37 @@ Create a show (`Cloud` or `Local` mode) in `/groups`, open **Show Lobby** (`/sho
   - **Drag Handle (`⋮⋮`):** Drag blocks to reorder within a song.
   - **Undo / Redo & Autosave:** `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`). Changes autosave **2 seconds** after typing stops with **Unicode NFC normalization** preserving Devanagari `ZWJ`/`ZWNJ` conjuncts (`क्ष`, `ज्ञ`, `श्र`, `द्ध`, `त्र`, `ड्ड`, `ऱ्ह`, `ऑ`, `ॐ`).
 - **Inspector (Right):** Set block size (`S`, `M`, `L`, `XL`, `XXL`), Bold, Alignment (`left` / `center`), 8 dark/light color presets, and inline selection bold/color.
-- **Version History & Preview:** Restore prior saved song revisions anytime before Showtime, toggle **Preview** to inspect the exact Show Mode layout + Scroll Dashes rail, then click **Publish Snapshot** to freeze an immutable version (`v1`, `v2`, ...).
+- **Auto Cue Sequence (Pre-Programmed Stage Cues):** Click the **Bell** icon on any block (or enable **Add to Cue Sequence** in the right Inspector's **Auto Cue Sequence** panel) to queue an automatic cue on that block. Configure the cue text (up to 48 characters, custom or Devanagari presets, or use the block's first line), how many blocks before it triggers (`leadBlocks`, e.g. `0` = on that block, `1` = 1 block before), and duration (`ttlSeconds`, default `6s`). Queued blocks show a cue badge and appear in the Inspector's **Song Cue Sequence** list, and fire in **Preview** when you click through preceding blocks.
+- **Version History & Preview:** Restore prior saved song revisions anytime before Showtime, toggle **Preview** to inspect the exact Show Mode layout + Scroll Dashes rail (including dynamic lyric-matched highlight colors and Auto Cue Strip previews), then click **Publish Snapshot** to freeze an immutable version (`v1`, `v2`, ...).
 
-### Step 4: Prepare Devices & Assign Controller (`/shows/:showId/lobby` & `/ready`)
+### Step 4: Prepare Devices & Ready Board (`/shows/:showId/lobby` & `/ready`)
 1. Every band member opens `/shows/:showId/lobby` and taps **Prepare Device** (downloads snapshot + 48h `ShowPass` into IndexedDB) and checks off the **7-item Pre-Show Checklist**.
 2. Admin opens **Ready Board** (`/shows/:showId/ready`) to verify every device shows:
    - Online status, matching published `vN`, valid `ShowPass`, Keep-Awake capability, and Checklist complete.
-3. **Assign Controller:** In the Ready Board's Controller Assignment panel, Admin picks **any approved member** (e.g., the Keyboardist or Admin) **and their specific connected device** (if that member has multiple devices online).
-   - Every assignment/handoff/takeover increments `controllerEpoch`, immediately rejecting any stale updates from a previous controller.
+3. **Everyone-Synced Live Access:** There is no single-controller lock or controller assignment monitor — **everyone approved in the group has live scroll sync access** during Showtime.
 
 ### Step 5: Showtime (`/shows/:showId/live`)
 1. Before start, prepared devices sit on **Waiting for show**; tap **Arm device / Enter Fullscreen** on each tablet/laptop.
-2. When Admin or the Active Controller taps **Start Showtime**, every connected participant **automatically enters Show Mode** at the opening block of song 1.
-3. **Reading Layout:**
-   - Current block sits at ~35% from the top, smoothly scrolling (300 ms) on updates; past blocks dim to ~50% opacity; upcoming blocks stay normal opacity.
-   - **Scroll Dashes Rail (Right Edge):** Long dashes = Section labels; short dashes = Lines. Hover (laptop) or touch-and-hold (tablet) to expand section names.
-   - Header auto-hides during performance and shows song title, connection badge, and `Live-Following` / `Live-Detached` / `Offline` / `Catching up` status.
-4. **Synced Scrolling for Admin/Controller AND Singers/Artists:**
-   - **Admin & Active Controller:** Use the bottom **Controller Bar** (`Prev Section`, `Prev Line`, `Next Line`, `Next Section`, `Next Song`), keyboard shortcuts / foot pedal, or tap any lyric block or scroll dash to move everyone immediately (`SetPosition`).
-   - **Singers / Artists:**
-     - Manually scrolling enters **`Live-Detached`** and reveals **`Jump to live`** (never yanks the screen while you touched/scrolled within the last 2 seconds; auto-catches up after 10s idle by default).
-     - **Move everyone here:** Tap any lyric block or scroll dash and tap **`Sync everyone here`** to send a `RequestSharedPosition` update to all following devices without taking over Controller permissions or changing `controllerEpoch`.
-     - **Artist Sync-Scroll toggle:** Turn ON **`Artist Sync-Scroll`** in the bottom Singer bar to step/tap through lines (`Prev` / `Next (Sync All)`) while broadcasting `RequestSharedPosition`. Admin and Controller see a subtle `Synced by <Name>` attribution badge.
-5. **Stage Cues (Bottom Strip):**
-   - Admin/Controller can press `1`–`6` or open the Cue drawer to flash presets (`हळू`, `जलद`, `पुन्हा`, `समाप्त करा`, `पुढचे गाणे`, `थांबा`) or custom text (up to 48 chars) to **all devices** or **one specific device**.
-   - Cues flash **3 times** (300 ms on/off) and remain visible for **6 seconds** (or until cleared).
+2. When Admin taps **Start Showtime**, every connected participant **automatically enters Show Mode** at the opening block of song 1.
+3. **Clean Zero-Overlap Reading Layout & Dynamic Highlight Colors:**
+   - The top header (`ShowHeader`), middle lyrics reader (`LyricsReader`), and bottom Cue Strip (`CueStrip`) sit in a clean flex column with **zero overlap** (no bottom `Next Line >` button bar).
+   - The active block at the ~35% reading anchor wears a **dynamic highlight box matching its own lyric color** (e.g., white highlight for default white lyrics, red for `rose`, yellow for `amber`/`gold`, blue for `sky`, etc., including inline text color). Past blocks dim to ~50% opacity; upcoming blocks stay normal opacity.
+   - **Scroll Dashes Rail (Right Edge):** Long dashes = Section labels; short dashes = Lines (active dash tinted to match the block's color). Hover (laptop) or touch-and-hold (tablet) to expand section names.
+   - Header shows song title with compact `< Prev | Title | Next >` song buttons, connection badge, **`All Synced`** pill (`Synced by <Name>` flash on updates), and a compact **Cue** popover button.
+4. **Everyone-Synced Smooth Scrolling:**
+   - **Every connected group member** (Admin, Editor, Singer) can scroll smoothly on their laptop or tablet.
+   - As you scroll (trackpad, touch swipe, mouse wheel, keyboard, or foot pedal), your device measures the block at the 35% anchor (`blockProgress` + `scrollProgress`) and broadcasts smooth updates (~60 ms throttle); all other connected devices smoothly glide (`requestAnimationFrame` chase) to the exact same position!
+   - A 250 ms local-input guard prevents remote updates from fighting your finger while you are actively scrolling, and self-echoes from your own `senderDeviceId` are ignored.
+   - Tapping any lyric block or scroll dash smoothly scrolls there and syncs everyone.
+5. **Stage Cues & Auto Cue Sequence (Bottom Strip):**
+   - **Manual Cues:** Any connected participant can press `1`–`6` or open the header **Cue** popover (or **Quick Cues** inside Settings) to flash presets (`हळू`, `जलद`, `पुन्हा`, `समाप्त करा`, `पुढचे गाणे`, `थांबा`) or custom text (up to 48 chars) to **all devices** or **one specific device**.
+   - **Auto Cue Sequence:** Any block queued in the Editor's Cue Sequence automatically flashes in the Cue Strip (labeled **AUTO CUE**) as soon as the shared scroll position moves within its configured `leadBlocks` window — works seamlessly with continuous smooth scroll, without duplicating while stepping into the block, and automatically re-arms if the band repeats an earlier section or song.
+   - Cues flash **3 times** (300 ms on/off) and remain visible for their TTL (default **6 seconds**) or until cleared.
 6. **Per-Device Settings & Touch Guard:**
-   - **Long-press for 1 second** on the top-right corner (or tap the subtle corner gear trigger) to open Settings: Dark/Light theme, `A−` / `A+` font size (`>= 28 px` default), auto-catch-up delay, Wake Lock status, Controller handoff/takeover, and guarded **Exit Show Mode**.
+   - **Long-press for 1 second** on the top-right corner (or tap the corner gear button) to open **Stage Device Settings**: Dark/Light theme, `A−` / `A+` font size (`>= 28 px` default), Font Family, Wake Lock status, Fullscreen toggle, Quick Cues, **End Show** (Admin), and guarded **Exit Show Mode**.
 7. **Network Drops & Ending the Show:**
-   - If Wi-Fi drops, cached lyrics stay visible and scrollable offline; on reconnect the device requests `StateSnapshot` and catches up safely.
-   - When Admin or Controller taps **End Showtime**, all connected devices return to the Show Lobby with lyrics preserved.
+   - If Wi-Fi drops, cached lyrics stay visible and manually scrollable offline; on reconnect the device requests `StateSnapshot` and catches up safely.
+   - When Admin taps **End Showtime**, all connected devices return to the Show Lobby with lyrics preserved.
 
 ---
 

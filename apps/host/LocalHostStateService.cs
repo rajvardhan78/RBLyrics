@@ -16,6 +16,8 @@ public sealed class PersistedHostState
     public DateTimeOffset? EndedAt { get; set; }
     public Guid? CurrentSongId { get; set; }
     public string? CurrentBlockId { get; set; }
+    public double BlockProgress { get; set; }
+    public double ScrollProgress { get; set; }
     public long Seq { get; set; }
     public Guid? ControllerUserId { get; set; }
     public string? ControllerUserName { get; set; }
@@ -59,9 +61,21 @@ public sealed class LocalHostStateService : IShowSessionStore
     private readonly Dictionary<Guid, ShowDeviceReadinessDto> _readiness = new();
     private readonly List<CueLogRecord> _cueLogs = [];
     private LiveSession? _liveSession;
+    private double _blockProgress;
+    private double _scrollProgress;
     private string? _controllerUserName;
     private ActiveCueDto? _activeCue;
     private bool _dirty;
+
+    public double RestoredBlockProgress
+    {
+        get { lock (_sync) return _blockProgress; }
+    }
+
+    public double RestoredScrollProgress
+    {
+        get { lock (_sync) return _scrollProgress; }
+    }
 
     public LocalHostStateService(LocalHostOptions options)
     {
@@ -134,6 +148,8 @@ public sealed class LocalHostStateService : IShowSessionStore
                 _readiness.Clear();
                 _cueLogs.Clear();
                 _liveSession = null;
+                _blockProgress = 0;
+                _scrollProgress = 0;
                 _controllerUserName = null;
                 _activeCue = null;
             }
@@ -164,6 +180,8 @@ public sealed class LocalHostStateService : IShowSessionStore
                     ControllerEpoch = restored.ControllerEpoch,
                     ContentVersion = bundle.Snapshot.ContentVersion
                 };
+                _blockProgress = songId.HasValue ? restored.BlockProgress : 0;
+                _scrollProgress = songId.HasValue ? restored.ScrollProgress : 0;
                 _controllerUserName = restored.ControllerUserName;
                 _activeCue = restored.ActiveCue is not null && restored.ActiveCue.ExpiresAt > DateTimeOffset.UtcNow
                     ? restored.ActiveCue
@@ -619,6 +637,8 @@ public sealed class LocalHostStateService : IShowSessionStore
             var status = (runtime?.Status ?? _liveSession?.Status ?? LiveSessionStatus.Idle).ToProtocolString();
             var songId = runtime?.CurrentSongId ?? _liveSession?.CurrentSongId;
             var blockId = runtime?.CurrentBlockId ?? _liveSession?.CurrentBlockId;
+            var blockProgress = runtime?.BlockProgress ?? _blockProgress;
+            var scrollProgress = runtime?.ScrollProgress ?? _scrollProgress;
             var seq = runtime?.Seq ?? _liveSession?.Seq ?? 0L;
             var controllerUserId = runtime?.ControllerUserId ?? _liveSession?.ControllerUserId;
             var controllerUserName = runtime?.ControllerUserName ?? _controllerUserName;
@@ -641,6 +661,8 @@ public sealed class LocalHostStateService : IShowSessionStore
                 seq,
                 songId,
                 blockId,
+                blockProgress,
+                scrollProgress,
                 controllerUserId,
                 controllerUserName,
                 controllerDeviceId,
@@ -666,6 +688,8 @@ public sealed class LocalHostStateService : IShowSessionStore
                     _liveSession.Status != runtime.Status ||
                     _liveSession.CurrentSongId != runtime.CurrentSongId ||
                     _liveSession.CurrentBlockId != runtime.CurrentBlockId ||
+                    Math.Abs(_blockProgress - runtime.BlockProgress) > 0.0001 ||
+                    Math.Abs(_scrollProgress - runtime.ScrollProgress) > 0.0001 ||
                     _liveSession.Seq != runtime.Seq ||
                     _liveSession.ControllerUserId != runtime.ControllerUserId ||
                     _liveSession.ControllerDeviceId != runtime.ControllerDeviceId ||
@@ -674,6 +698,8 @@ public sealed class LocalHostStateService : IShowSessionStore
                 if (changed)
                 {
                     _liveSession = runtime.ToLiveSessionEntity(_hostInstanceId);
+                    _blockProgress = runtime.BlockProgress;
+                    _scrollProgress = runtime.ScrollProgress;
                     _controllerUserName = runtime.ControllerUserName;
                     _activeCue = runtime.ActiveCue;
                     _dirty = true;
@@ -691,6 +717,8 @@ public sealed class LocalHostStateService : IShowSessionStore
                 EndedAt = _liveSession?.EndedAt,
                 CurrentSongId = _liveSession?.CurrentSongId,
                 CurrentBlockId = _liveSession?.CurrentBlockId,
+                BlockProgress = _blockProgress,
+                ScrollProgress = _scrollProgress,
                 Seq = _liveSession?.Seq ?? 0,
                 ControllerUserId = _liveSession?.ControllerUserId,
                 ControllerUserName = _controllerUserName,

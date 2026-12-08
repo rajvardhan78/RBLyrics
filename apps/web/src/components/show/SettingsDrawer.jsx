@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
-  Check,
-  Crown,
+  BellRing,
   LogOut,
   Maximize2,
   Minimize2,
   Moon,
   Power,
-  Shield,
+  Radio,
   Smartphone,
   Sun,
   X,
 } from 'lucide-react';
-import { getLocalDeviceId } from '../../services/auth';
+import { DEFAULT_CUE_PRESETS } from './showStyles';
 
 export function SettingsDrawer({
   open,
@@ -20,28 +19,19 @@ export function SettingsDrawer({
   theme,
   lyricFontSize,
   fontFamily,
-  autoCatchUpDelaySec,
-  artistSyncScroll,
   wakeLockStatus,
   isFullscreen,
   isAdmin,
-  isActiveController,
-  canControlShow,
-  controllerUserName,
-  controllerDeviceId,
-  presence = [],
   connectionState,
+  activeCue,
   onSetTheme,
   onIncreaseFont,
   onDecreaseFont,
   onSetFontFamily,
-  onSetAutoCatchUpDelay,
-  onSetArtistSyncScroll,
   onAcquireWakeLock,
   onToggleFullscreen,
-  onTakeControl,
-  onAssignController,
-  onHandOffControl,
+  onSendCue,
+  onClearCue,
   onEndShow,
   onExitShowMode,
 }) {
@@ -61,8 +51,7 @@ export function SettingsDrawer({
   if (!open) return null;
 
   const isLight = theme === 'light';
-  const myDeviceId = getLocalDeviceId();
-  const onlineDevices = presence.filter((p) => p.isOnline);
+  const isConnected = connectionState === 'connected';
 
   const wakeLabel =
     wakeLockStatus === 'active' || wakeLockStatus === 'native_active'
@@ -129,6 +118,18 @@ export function SettingsDrawer({
           </div>
         )}
 
+        {/* Shared Scroll Access Note */}
+        <section
+          className={`rounded-2xl border p-3.5 flex items-center gap-3 text-xs ${
+            isLight
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+          }`}
+        >
+          <Radio className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>Everyone in this group has live scroll sync access.</span>
+        </section>
+
         {/* Theme */}
         <section className="space-y-2">
           <div className="text-xs font-semibold uppercase tracking-wider opacity-70">Theme</div>
@@ -138,7 +139,7 @@ export function SettingsDrawer({
               onClick={() => onSetTheme?.('dark')}
               className={`min-h-[48px] rounded-xl border px-3 py-2 flex items-center justify-center gap-2 text-sm font-semibold transition ${
                 theme === 'dark'
-                  ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                  ? 'bg-sky-500 text-zinc-950 border-sky-400'
                   : 'border-slate-300 text-slate-700 hover:bg-slate-100'
               }`}
             >
@@ -150,7 +151,7 @@ export function SettingsDrawer({
               onClick={() => onSetTheme?.('light')}
               className={`min-h-[48px] rounded-xl border px-3 py-2 flex items-center justify-center gap-2 text-sm font-semibold transition ${
                 theme === 'light'
-                  ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                  ? 'bg-sky-500 text-zinc-950 border-sky-400'
                   : 'border-zinc-800 text-zinc-300 hover:bg-zinc-900'
               }`}
             >
@@ -201,7 +202,7 @@ export function SettingsDrawer({
               onClick={() => onSetFontFamily?.('noto')}
               className={`min-h-[44px] rounded-xl border px-3 text-xs font-semibold ${
                 fontFamily === 'noto'
-                  ? 'border-amber-400 bg-amber-500/15 text-amber-400'
+                  ? 'border-sky-400 bg-sky-500/15 text-sky-400'
                   : isLight
                     ? 'border-slate-300 text-slate-700'
                     : 'border-zinc-800 text-zinc-400'
@@ -214,7 +215,7 @@ export function SettingsDrawer({
               onClick={() => onSetFontFamily?.('mukta')}
               className={`min-h-[44px] rounded-xl border px-3 text-xs font-semibold ${
                 fontFamily === 'mukta'
-                  ? 'border-amber-400 bg-amber-500/15 text-amber-400'
+                  ? 'border-sky-400 bg-sky-500/15 text-sky-400'
                   : isLight
                     ? 'border-slate-300 text-slate-700'
                     : 'border-zinc-800 text-zinc-400'
@@ -225,54 +226,46 @@ export function SettingsDrawer({
           </div>
         </section>
 
-        {/* Auto catch-up & Artist Sync-Scroll */}
-        <section className="space-y-3">
-          <div className="text-xs font-semibold uppercase tracking-wider opacity-70">
-            Follow &amp; Sync Behavior
+        {/* Quick Stage Cues */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider opacity-70">
+              <BellRing className="h-3.5 w-3.5" />
+              Quick Cues
+            </span>
+            {activeCue && (
+              <button
+                type="button"
+                disabled={!isConnected}
+                onClick={() => runAction('clear-cue', () => onClearCue?.())}
+                className="text-xs font-semibold text-red-400 hover:underline disabled:opacity-45"
+              >
+                Clear Active Cue
+              </button>
+            )}
           </div>
-          <div>
-            <div className="flex items-center justify-between text-xs mb-1.5">
-              <span>Auto-catch-up delay when detached</span>
-              <span className="font-semibold">
-                {autoCatchUpDelaySec === 0 ? 'Manual only' : `${autoCatchUpDelaySec}s`}
-              </span>
-            </div>
-            <div className="grid grid-cols-5 gap-1.5">
-              {[0, 5, 10, 20, 30].map((sec) => (
-                <button
-                  key={sec}
-                  type="button"
-                  onClick={() => onSetAutoCatchUpDelay?.(sec)}
-                  className={`min-h-[40px] rounded-lg border text-xs font-semibold ${
-                    autoCatchUpDelaySec === sec
-                      ? 'bg-sky-500 text-zinc-950 border-sky-400'
-                      : isLight
-                        ? 'border-slate-300 text-slate-700'
-                        : 'border-zinc-800 text-zinc-300'
-                  }`}
-                >
-                  {sec === 0 ? 'Off' : `${sec}s`}
-                </button>
-              ))}
-            </div>
+          <div className="grid grid-cols-3 gap-2">
+            {DEFAULT_CUE_PRESETS.map((preset) => (
+              <button
+                key={preset.key}
+                type="button"
+                disabled={!isConnected || Boolean(busyAction)}
+                onClick={() =>
+                  runAction(`cue-${preset.key}`, () =>
+                    onSendCue?.({ text: preset.text, targetDeviceIds: [], ttlSeconds: 6 })
+                  )
+                }
+                lang="mr"
+                className={`min-h-[44px] rounded-xl border px-2.5 py-2 text-xs font-semibold disabled:opacity-45 transition ${
+                  isLight
+                    ? 'bg-slate-50 border-slate-300 text-slate-800 hover:bg-slate-100'
+                    : 'bg-zinc-900 border-zinc-800 text-zinc-200 hover:bg-zinc-800'
+                }`}
+              >
+                {preset.text}
+              </button>
+            ))}
           </div>
-
-          {!canControlShow && (
-            <button
-              type="button"
-              onClick={() => onSetArtistSyncScroll?.(!artistSyncScroll)}
-              className={`w-full min-h-[48px] rounded-xl border px-4 py-2.5 flex items-center justify-between text-sm font-medium ${
-                artistSyncScroll
-                  ? 'border-indigo-400 bg-indigo-500/15 text-indigo-300'
-                  : isLight
-                    ? 'border-slate-300 text-slate-700'
-                    : 'border-zinc-800 text-zinc-300'
-              }`}
-            >
-              <span>Artist Sync-Scroll (broadcast on tap/scroll)</span>
-              <span className="font-bold">{artistSyncScroll ? 'ON' : 'OFF'}</span>
-            </button>
-          )}
         </section>
 
         {/* Wake Lock & Fullscreen */}
@@ -283,7 +276,7 @@ export function SettingsDrawer({
         >
           <div className="flex items-center justify-between text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold">
-              <Smartphone className="h-4 w-4 text-amber-400" />
+              <Smartphone className="h-4 w-4 text-sky-400" />
               Screen Wake Lock
             </span>
             <span
@@ -324,86 +317,12 @@ export function SettingsDrawer({
           </div>
         </section>
 
-        {/* Controller Assignment / Handoff Panel (Admin or Active Controller) */}
-        {(isAdmin || isActiveController) && (
-          <section
-            className={`rounded-2xl border p-4 space-y-3 ${
-              isLight ? 'border-slate-200 bg-slate-50' : 'border-zinc-800 bg-zinc-900/60'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-400">
-                <Crown className="h-4 w-4" />
-                Controller Lease
-              </span>
-              <span className="text-xs opacity-75">
-                {controllerUserName ? `${controllerUserName}` : 'Unassigned'}
-              </span>
-            </div>
-
-            {isAdmin && !isActiveController && (
-              <button
-                type="button"
-                disabled={connectionState !== 'connected' || busyAction === 'take'}
-                onClick={() => runAction('take', () => onTakeControl?.(myDeviceId))}
-                className="w-full min-h-[44px] rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Shield className="h-4 w-4" />
-                <span>Take Control on This Device</span>
-              </button>
-            )}
-
-            <div className="space-y-1.5 max-h-44 overflow-y-auto">
-              {onlineDevices.map((d) => {
-                const isCurrentCtrl = d.deviceId === controllerDeviceId;
-                return (
-                  <div
-                    key={d.deviceId}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
-                      isLight ? 'bg-white border-slate-200' : 'bg-zinc-950 border-zinc-800'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-semibold truncate">
-                        {d.userName} {d.deviceId === myDeviceId ? '(You)' : ''}
-                      </div>
-                      <div className="opacity-65 truncate">
-                        {d.deviceName} • {d.role}
-                      </div>
-                    </div>
-                    {isCurrentCtrl ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 text-amber-400 px-2 py-0.5 font-semibold shrink-0">
-                        <Check className="h-3 w-3" /> Active
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={connectionState !== 'connected' || Boolean(busyAction)}
-                        onClick={() =>
-                          runAction(`assign-${d.deviceId}`, () =>
-                            isAdmin
-                              ? onAssignController?.(d.userId, d.deviceId)
-                              : onHandOffControl?.(d.userId, d.deviceId)
-                          )
-                        }
-                        className="rounded-lg bg-indigo-500 hover:bg-indigo-400 disabled:opacity-45 text-white px-2.5 py-1.5 font-semibold shrink-0"
-                      >
-                        {isAdmin ? 'Assign' : 'Hand off'}
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
         {/* Guarded Showtime End & Guarded Exit */}
         <section className="mt-auto pt-4 border-t border-zinc-800/60 space-y-2.5">
-          {canControlShow && (
+          {isAdmin && (
             <button
               type="button"
-              disabled={connectionState !== 'connected'}
+              disabled={!isConnected}
               onClick={() => {
                 if (!confirmEndShow) {
                   setConfirmEndShow(true);

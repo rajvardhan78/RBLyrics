@@ -21,9 +21,9 @@ public class PermissionEvaluatorTests
         Assert.False(PermissionEvaluator.CanStartOrEndShow(GroupRole.Singer, false));
         Assert.False(PermissionEvaluator.CanStartOrEndShow(GroupRole.Editor, false));
 
-        Assert.True(PermissionEvaluator.CanControlPositionOrCues(GroupRole.Admin, false));
-        Assert.True(PermissionEvaluator.CanControlPositionOrCues(GroupRole.Singer, true));
-        Assert.False(PermissionEvaluator.CanControlPositionOrCues(GroupRole.Singer, false));
+        Assert.True(PermissionEvaluator.CanControlPositionOrCues(MembershipStatus.Active));
+        Assert.False(PermissionEvaluator.CanControlPositionOrCues(MembershipStatus.Pending));
+        Assert.False(PermissionEvaluator.CanControlPositionOrCues(MembershipStatus.Removed));
 
         Assert.True(PermissionEvaluator.CanRequestSharedPosition(MembershipStatus.Active));
         Assert.False(PermissionEvaluator.CanRequestSharedPosition(MembershipStatus.Pending));

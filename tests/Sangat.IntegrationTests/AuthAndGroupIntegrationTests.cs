@@ -48,6 +48,45 @@ public class AuthAndGroupIntegrationTests
     }
 
     [Fact]
+    public async Task AuthFlow_NameOnlyAndHardcodedDevAdminLogin_WorksWithoutEmail()
+    {
+        await using var factory = new SangatTestFactory();
+        using var client = factory.CreateClient();
+
+        // 1-click hardcoded Dev Admin
+        var adminResp = await client.PostAsJsonAsync("/api/auth/dev-admin", new { deviceName = "Admin Laptop" });
+        adminResp.EnsureSuccessStatusCode();
+        var adminAuth = await adminResp.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.Equal("dev-raj-admin", adminAuth!.User.GoogleSub);
+        Assert.Equal("Raj (Dev Admin)", adminAuth.User.Name);
+
+        // Name-only login (English)
+        var meeraResp1 = await client.PostAsJsonAsync("/api/auth/name-login", new { name = "Meera", deviceName = "Meera Tab" });
+        meeraResp1.EnsureSuccessStatusCode();
+        var meera1 = await meeraResp1.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.Equal("Meera", meera1!.User.Name);
+        Assert.Equal("meera@sangat.local", meera1.User.Email);
+
+        // Re-login with same name resolves same user
+        var meeraResp2 = await client.PostAsJsonAsync("/api/auth/name-login", new { name = "Meera" });
+        meeraResp2.EnsureSuccessStatusCode();
+        var meera2 = await meeraResp2.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.Equal(meera1.User.Id, meera2!.User.Id);
+
+        // Name-only login (Devanagari) & dev-login without email
+        var devanagariResp = await client.PostAsJsonAsync("/api/auth/name-login", new { name = "मीरा" });
+        devanagariResp.EnsureSuccessStatusCode();
+        var devanagari = await devanagariResp.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.Equal("मीरा", devanagari!.User.Name);
+        Assert.EndsWith("@sangat.local", devanagari.User.Email);
+
+        var devNoEmailResp = await client.PostAsJsonAsync("/api/auth/dev-login", new { name = "Kiran" });
+        devNoEmailResp.EnsureSuccessStatusCode();
+        var kiran = await devNoEmailResp.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.Equal("kiran@sangat.local", kiran!.User.Email);
+    }
+
+    [Fact]
     public async Task GroupJoinApproveRoleRotateAndRemoveDisconnectsSignalR()
     {
         await using var factory = new SangatTestFactory();

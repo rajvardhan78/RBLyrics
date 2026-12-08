@@ -1,275 +1,336 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, Send, WifiOff } from 'lucide-react';
+import { Bell } from 'lucide-react';
 import { ScrollDashesRail } from './ScrollDashesRail';
 import {
+  getFirstNavigableBlockId,
   getShowColorHex,
   getShowFontSizePx,
   getShowThemeCssVars,
   getSongBlocks,
+  hexToRgba,
   isNavigableBlock,
+  resolveBlockHighlightHex,
   sanitizeInlineHtml,
 } from './showStyles';
 
-function animateScrollTop(container, targetTop, durationMs = 300, onFinish) {
-  const startTop = container.scrollTop;
-  const delta = targetTop - startTop;
-  if (Math.abs(delta) < 2) {
-    container.scrollTop = targetTop;
-    onFinish?.();
-    return () => {};
-  }
-
-  let rafId = null;
-  const startTime = performance.now();
-
-  const step = (now) => {
-    const elapsed = now - startTime;
-    const t = Math.min(1, elapsed / durationMs);
-    // Ease-out cubic
-    const eased = 1 - Math.pow(1 - t, 3);
-    container.scrollTop = startTop + delta * eased;
-    if (t < 1) {
-      rafId = requestAnimationFrame(step);
-    } else {
-      onFinish?.();
-    }
-  };
-
-  rafId = requestAnimationFrame(step);
-  return () => {
-    if (rafId !== null) cancelAnimationFrame(rafId);
-  };
+function clamp01(val) {
+  return Math.max(0, Math.min(1, Number.isFinite(val) ? val : 0));
 }
 
 export function LyricsReader({
   songs = [],
   liveSongId,
   liveBlockId,
+  liveBlockProgress = 0,
+  liveScrollProgress = 0,
+  liveSeq = 0,
+  senderDeviceId = null,
+  myDeviceId = null,
   connectionState,
-  followState,
-  isDetached,
-  lastUserInteractionAt,
-  canControlShow,
-  artistSyncScroll,
   theme = 'dark',
   lyricFontSize = 30,
   fontFamily = 'noto',
-  onUserInteraction,
-  onDetachLocally,
-  onJumpToLive,
-  onControllerSelectBlock,
-  onRequestSharedPosition,
-  onRevealHeader,
+  onSyncScroll,
 }) {
   const isLight = theme === 'light';
+  const canScrollSync = connectionState === 'connected';
+
   const containerRef = useRef(null);
   const blockRefs = useRef(new Map());
-  const cancelScrollAnimRef = useRef(null);
+
+  // Local input & remote glide state refs
+  const lastLocalInputAtRef = useRef(0);
+  const remoteRafRef = useRef(null);
+  const targetScrollTopRef = useRef(0);
+  const isApplyingRemoteScrollRef = useRef(false);
   const programmaticScrollUntilRef = useRef(0);
-  const syncScrollDebounceRef = useRef(null);
+  const lastProgrammaticScrollTopRef = useRef(0);
 
-  const [localSongId, setLocalSongId] = useState(null);
-  const [selectedLocalBlockId, setSelectedLocalBlockId] = useState(null);
-  const [sharingError, setSharingError] = useState(null);
-  const [sharingBusy, setSharingBusy] = useState(false);
+  // Outgoing scroll throttle refs
+  const lastSentAtRef = useRef(0);
+  const trailingFlushTimerRef = useRef(null);
+  const pendingPayloadRef = useRef(null);
 
-  // When returning to live-following, clear local song override and selection
+  // Track active highlighted block locally while scrolling smoothly
+  const [localActiveBlockId, setLocalActiveBlockId] = useState(liveBlockId);
+
   useEffect(() => {
-    if (!isDetached && followState === 'following') {
-      setLocalSongId(null);
-      setSelectedLocalBlockId(null);
-    }
-  }, [isDetached, followState]);
+    setLocalActiveBlockId(liveBlockId);
+  }, [liveSongId, liveBlockId]);
 
-  const effectiveSongId = (isDetached && localSongId) || liveSongId || songs[0]?.id || null;
-
+  const effectiveSongId = liveSongId || songs[0]?.id || null;
   const displaySong = useMemo(
     () => songs.find((s) => s.id === effectiveSongId) || songs[0] || null,
     [songs, effectiveSongId]
   );
 
   const blocks = useMemo(() => getSongBlocks(displaySong), [displaySong]);
-  const isViewingLiveSong = Boolean(displaySong && displaySong.id === liveSongId);
+  const effectiveActiveBlockId =
+    localActiveBlockId || liveBlockId || getFirstNavigableBlockId(displaySong);
 
   const activeBlockIndex = useMemo(() => {
-    if (!isViewingLiveSong || !liveBlockId) return -1;
-    return blocks.findIndex((b) => b.id === liveBlockId);
-  }, [blocks, isViewingLiveSong, liveBlockId]);
+    if (!effectiveActiveBlockId) return -1;
+    return blocks.findIndex((b) => b.id === effectiveActiveBlockId);
+  }, [blocks, effectiveActiveBlockId]);
 
-  const scrollBlockToReadingAnchor = useCallback((blockId, instant = false) => {
-    const container = containerRef.current;
-    const el = blockRefs.current.get(blockId);
-    if (!container || !el) return;
-
-    const containerRect = container.getBoundingClientRect();
-    const blockRect = el.getBoundingClientRect();
-    const targetTop = Math.max(
-      0,
-      blockRect.top - containerRect.top + container.scrollTop - container.clientHeight * 0.35
-    );
-
-    cancelScrollAnimRef.current?.();
-
-    if (instant) {
-      programmaticScrollUntilRef.current = performance.now() + 80;
-      container.scrollTop = targetTop;
-      return;
+  const cancelRemoteGlide = useCallback(() => {
+    if (remoteRafRef.current !== null) {
+      cancelAnimationFrame(remoteRafRef.current);
+      remoteRafRef.current = null;
     }
+    isApplyingRemoteScrollRef.current = false;
+  }, []);
 
-    programmaticScrollUntilRef.current = performance.now() + 360;
-    cancelScrollAnimRef.current = animateScrollTop(container, targetTop, 300, () => {
-      programmaticScrollUntilRef.current = performance.now() + 50;
+  const applyProgrammaticScrollTop = useCallback((container, nextTop) => {
+    isApplyingRemoteScrollRef.current = true;
+    lastProgrammaticScrollTopRef.current = nextTop;
+    programmaticScrollUntilRef.current = performance.now() + 90;
+    container.scrollTop = nextTop;
+    requestAnimationFrame(() => {
+      isApplyingRemoteScrollRef.current = false;
     });
   }, []);
 
-  // Follow live position updates smoothly unless detached or user touched within last 2s
+  const startRemoteGlide = useCallback(
+    (targetTop) => {
+      const container = containerRef.current;
+      if (!container) return;
+
+      targetScrollTopRef.current = Math.max(0, targetTop);
+
+      const step = () => {
+        const el = containerRef.current;
+        if (!el) {
+          remoteRafRef.current = null;
+          return;
+        }
+        // Stop gliding if user started touching/scrolling locally
+        if (performance.now() - lastLocalInputAtRef.current <= 250) {
+          remoteRafRef.current = null;
+          return;
+        }
+
+        const diff = targetScrollTopRef.current - el.scrollTop;
+        if (Math.abs(diff) < 0.75) {
+          applyProgrammaticScrollTop(el, targetScrollTopRef.current);
+          remoteRafRef.current = null;
+          return;
+        }
+
+        const nextTop = el.scrollTop + diff * 0.28;
+        applyProgrammaticScrollTop(el, nextTop);
+        remoteRafRef.current = requestAnimationFrame(step);
+      };
+
+      if (remoteRafRef.current === null) {
+        remoteRafRef.current = requestAnimationFrame(step);
+      }
+    },
+    [applyProgrammaticScrollTop]
+  );
+
+  // Remote PositionChanged / StateSnapshot -> compute targetTop and glide smoothly
   useEffect(() => {
-    if (!liveBlockId || !displaySong) return;
-    if (isDetached || followState === 'detached') return;
-    if (Date.now() - lastUserInteractionAt < 2000) return;
+    if (!displaySong) return;
+    // Ignore self-echoes from this device
+    if (senderDeviceId && myDeviceId && senderDeviceId === myDeviceId) {
+      return;
+    }
+    // Never fight recent local user scroll/touch/key input
+    if (performance.now() - lastLocalInputAtRef.current <= 250) {
+      return;
+    }
+
+    const container = containerRef.current;
+    if (!container) return;
 
     const raf = requestAnimationFrame(() => {
-      scrollBlockToReadingAnchor(liveBlockId, false);
+      const el = liveBlockId ? blockRefs.current.get(liveBlockId) : null;
+      const anchorOffset = container.clientHeight * 0.35;
+      let targetTop;
+
+      if (el) {
+        const containerRect = container.getBoundingClientRect();
+        const blockRect = el.getBoundingClientRect();
+        const blockTopInScroll = blockRect.top - containerRect.top + container.scrollTop;
+        targetTop = Math.max(
+          0,
+          blockTopInScroll + clamp01(liveBlockProgress) * blockRect.height - anchorOffset
+        );
+      } else {
+        const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+        targetTop = clamp01(liveScrollProgress) * maxScroll;
+      }
+
+      startRemoteGlide(targetTop);
     });
+
     return () => cancelAnimationFrame(raf);
   }, [
+    displaySong,
     liveSongId,
     liveBlockId,
-    displaySong,
-    isDetached,
-    followState,
-    lastUserInteractionAt,
-    scrollBlockToReadingAnchor,
+    liveBlockProgress,
+    liveScrollProgress,
+    liveSeq,
+    senderDeviceId,
+    myDeviceId,
+    startRemoteGlide,
   ]);
 
   useEffect(() => {
     return () => {
-      cancelScrollAnimRef.current?.();
-      clearTimeout(syncScrollDebounceRef.current);
+      cancelRemoteGlide();
+      clearTimeout(trailingFlushTimerRef.current);
     };
-  }, []);
+  }, [cancelRemoteGlide]);
 
-  const findBlockNearestAnchor = useCallback(() => {
+  const flushPendingScrollSync = useCallback(() => {
+    const payload = pendingPayloadRef.current;
+    if (!payload || !canScrollSync) return;
+    pendingPayloadRef.current = null;
+    lastSentAtRef.current = performance.now();
+    onSyncScroll?.(
+      payload.songId,
+      payload.blockId,
+      payload.blockProgress,
+      payload.scrollProgress
+    )?.catch?.(() => {});
+  }, [canScrollSync, onSyncScroll]);
+
+  const scheduleThrottledSync = useCallback(
+    (songId, blockId, blockProgress, scrollProgress) => {
+      if (!canScrollSync || !songId || !blockId) return;
+
+      pendingPayloadRef.current = {
+        songId,
+        blockId,
+        blockProgress: clamp01(blockProgress),
+        scrollProgress: clamp01(scrollProgress),
+      };
+
+      const now = performance.now();
+      const elapsed = now - lastSentAtRef.current;
+      if (elapsed >= 60) {
+        flushPendingScrollSync();
+      }
+
+      clearTimeout(trailingFlushTimerRef.current);
+      trailingFlushTimerRef.current = setTimeout(() => {
+        flushPendingScrollSync();
+      }, 65);
+    },
+    [canScrollSync, flushPendingScrollSync]
+  );
+
+  const measureAnchorPosition = useCallback(() => {
     const container = containerRef.current;
-    if (!container) return null;
+    if (!container || !displaySong) return null;
+
     const containerRect = container.getBoundingClientRect();
     const anchorY = containerRect.top + containerRect.height * 0.35;
 
-    let bestBlock = null;
+    let matchedBlock = null;
+    let matchedRect = null;
     let bestDist = Infinity;
+
     for (const block of blocks) {
       if (!isNavigableBlock(block)) continue;
       const el = blockRefs.current.get(block.id);
       if (!el) continue;
       const rect = el.getBoundingClientRect();
+
+      if (anchorY >= rect.top && anchorY <= rect.bottom) {
+        matchedBlock = block;
+        matchedRect = rect;
+        break;
+      }
+
       const center = rect.top + rect.height / 2;
       const dist = Math.abs(center - anchorY);
       if (dist < bestDist) {
         bestDist = dist;
-        bestBlock = block;
+        matchedBlock = block;
+        matchedRect = rect;
       }
     }
-    return bestBlock;
-  }, [blocks]);
 
-  const handleUserGestureStart = () => {
-    cancelScrollAnimRef.current?.();
-    onUserInteraction?.();
-    onRevealHeader?.();
-  };
+    if (!matchedBlock || !matchedRect) return null;
+
+    const blockProgress = clamp01(
+      (anchorY - matchedRect.top) / Math.max(1, matchedRect.height)
+    );
+    const maxScroll = Math.max(1, container.scrollHeight - container.clientHeight);
+    const scrollProgress = clamp01(container.scrollTop / maxScroll);
+
+    return {
+      songId: displaySong.id,
+      blockId: matchedBlock.id,
+      blockProgress,
+      scrollProgress,
+    };
+  }, [blocks, displaySong]);
+
+  const markLocalInput = useCallback(() => {
+    lastLocalInputAtRef.current = performance.now();
+    cancelRemoteGlide();
+  }, [cancelRemoteGlide]);
 
   const handleContainerScroll = () => {
-    if (performance.now() <= programmaticScrollUntilRef.current) {
+    const container = containerRef.current;
+    if (!container) return;
+
+    // Ignore scroll events triggered by our own remote glide frame
+    if (isApplyingRemoteScrollRef.current) return;
+    if (
+      performance.now() < programmaticScrollUntilRef.current &&
+      Math.abs(container.scrollTop - lastProgrammaticScrollTopRef.current) < 1.5
+    ) {
       return;
     }
 
-    // User scrolled manually
-    onUserInteraction?.();
-    if (!isDetached && followState !== 'offline') {
-      onDetachLocally?.(false);
-    }
+    lastLocalInputAtRef.current = performance.now();
+    cancelRemoteGlide();
 
-    // If Artist Sync-Scroll is toggled ON for a non-controller singer,
-    // broadcast the block resting at the 35% anchor after scroll settles.
-    if (!canControlShow && artistSyncScroll && connectionState === 'connected' && displaySong) {
-      clearTimeout(syncScrollDebounceRef.current);
-      syncScrollDebounceRef.current = setTimeout(() => {
-        const nearest = findBlockNearestAnchor();
-        if (nearest && (nearest.id !== liveBlockId || displaySong.id !== liveSongId)) {
-          setSelectedLocalBlockId(nearest.id);
-          onRequestSharedPosition?.(displaySong.id, nearest.id).catch(() => {});
-        }
-      }, 280);
-    }
+    const measured = measureAnchorPosition();
+    if (!measured) return;
+
+    setLocalActiveBlockId(measured.blockId);
+    scheduleThrottledSync(
+      measured.songId,
+      measured.blockId,
+      measured.blockProgress,
+      measured.scrollProgress
+    );
   };
 
-  const handleBlockOrDashClick = async (block) => {
+  const handleBlockOrDashClick = (block) => {
     if (!displaySong || !block || !isNavigableBlock(block)) return;
-    onRevealHeader?.();
-    setSharingError(null);
 
-    if (canControlShow) {
-      if (connectionState === 'connected') {
-        try {
-          await onControllerSelectBlock?.(displaySong.id, block.id);
-          scrollBlockToReadingAnchor(block.id, false);
-          return;
-        } catch (err) {
-          setSharingError(err?.message || 'Failed to move live position');
-        }
-      }
-      // Offline fallback: scroll locally
-      setSelectedLocalBlockId(block.id);
-      setLocalSongId(displaySong.id);
-      onDetachLocally?.(false);
-      scrollBlockToReadingAnchor(block.id, false);
-      return;
+    lastLocalInputAtRef.current = performance.now();
+    cancelRemoteGlide();
+    setLocalActiveBlockId(block.id);
+
+    const container = containerRef.current;
+    const el = blockRefs.current.get(block.id);
+    let scrollProgress = 0;
+
+    if (container && el) {
+      const containerRect = container.getBoundingClientRect();
+      const blockRect = el.getBoundingClientRect();
+      const targetTop = Math.max(
+        0,
+        blockRect.top - containerRect.top + container.scrollTop - container.clientHeight * 0.35
+      );
+      const maxScroll = Math.max(1, container.scrollHeight - container.clientHeight);
+      scrollProgress = clamp01(targetTop / maxScroll);
+      applyProgrammaticScrollTop(container, targetTop);
     }
 
-    // Artist / Singer interaction
-    if (artistSyncScroll && connectionState === 'connected') {
-      setSelectedLocalBlockId(block.id);
-      scrollBlockToReadingAnchor(block.id, false);
-      try {
-        await onRequestSharedPosition?.(displaySong.id, block.id);
-      } catch (err) {
-        setSharingError(err?.message || 'Could not sync position');
-      }
-      return;
-    }
-
-    // Standard Singer local scroll + explicit "Sync everyone here" prompt
-    setLocalSongId(displaySong.id);
-    setSelectedLocalBlockId(block.id);
-    onDetachLocally?.(false);
-    scrollBlockToReadingAnchor(block.id, false);
-  };
-
-  const handleSyncEveryoneHere = async () => {
-    if (!displaySong || connectionState !== 'connected') return;
-    const targetId = selectedLocalBlockId || findBlockNearestAnchor()?.id || blocks.find(isNavigableBlock)?.id;
-    if (!targetId) return;
-
-    setSharingBusy(true);
-    setSharingError(null);
-    try {
-      await onRequestSharedPosition?.(displaySong.id, targetId);
-      setSelectedLocalBlockId(null);
-      setLocalSongId(null);
-    } catch (err) {
-      setSharingError(err?.message || 'Unable to move everyone to this block');
-    } finally {
-      setSharingBusy(false);
-    }
-  };
-
-  const handleJumpToLiveClick = () => {
-    setLocalSongId(null);
-    setSelectedLocalBlockId(null);
-    setSharingError(null);
-    onJumpToLive?.();
-    if (liveBlockId) {
-      requestAnimationFrame(() => scrollBlockToReadingAnchor(liveBlockId, false));
+    if (canScrollSync) {
+      pendingPayloadRef.current = null;
+      lastSentAtRef.current = performance.now();
+      onSyncScroll?.(displaySong.id, block.id, 0, scrollProgress)?.catch?.(() => {});
     }
   };
 
@@ -287,9 +348,6 @@ export function LyricsReader({
     );
   }
 
-  const showFloatingBar =
-    isDetached || followState === 'detached' || Boolean(selectedLocalBlockId);
-
   return (
     <div
       className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
@@ -299,41 +357,14 @@ export function LyricsReader({
       <div
         ref={containerRef}
         onScroll={handleContainerScroll}
-        onTouchMove={handleUserGestureStart}
-        onWheel={handleUserGestureStart}
+        onWheel={markLocalInput}
+        onTouchStart={markLocalInput}
+        onTouchMove={markLocalInput}
+        onPointerDown={markLocalInput}
         lang="mr"
         className="devanagari-lyrics flex-1 overflow-y-auto px-4 sm:px-8 md:px-14 pr-12 sm:pr-16 no-scrollbar"
       >
-        <div className="mx-auto max-w-4xl">
-          {/* Top anchor padding (~35% viewport height) so first block rests at 35% */}
-          <div className="h-[30vh]" aria-hidden="true" />
-
-          {/* Optional song switcher pill when singer is detached in multi-song show */}
-          {isDetached && songs.length > 1 && (
-            <div className="mb-6 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-              {songs.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => {
-                    setLocalSongId(s.id);
-                    const first = getSongBlocks(s).find(isNavigableBlock);
-                    setSelectedLocalBlockId(first?.id || null);
-                  }}
-                  className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium border transition ${
-                    s.id === displaySong.id
-                      ? 'bg-sky-500 text-zinc-950 border-sky-400 font-semibold'
-                      : isLight
-                        ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                        : 'bg-zinc-900 border-zinc-700 text-zinc-300 hover:bg-zinc-800'
-                  }`}
-                >
-                  {idx + 1}. {s.title}
-                </button>
-              ))}
-            </div>
-          )}
-
+        <div className="mx-auto max-w-4xl pt-[35vh] pb-[60vh]">
           <div className="space-y-3 sm:space-y-4">
             {blocks.map((block, index) => {
               if (block.type === 'spacer') {
@@ -351,9 +382,8 @@ export function LyricsReader({
               }
 
               const style = block.style || {};
-              const isCurrentLive = isViewingLiveSong && block.id === liveBlockId;
-              const isPast = isViewingLiveSong && activeBlockIndex >= 0 && index < activeBlockIndex;
-              const isSelectedLocal = block.id === selectedLocalBlockId && !isCurrentLive;
+              const isCurrentLive = block.id === effectiveActiveBlockId;
+              const isPast = activeBlockIndex >= 0 && index < activeBlockIndex;
 
               const baseSizePx = getShowFontSizePx(
                 style.size ||
@@ -370,12 +400,21 @@ export function LyricsReader({
               );
 
               const textColor = getShowColorHex(style.color || 'default', theme);
+              const highlightHex = resolveBlockHighlightHex(block, theme);
               const safeHtml = block.html ? sanitizeInlineHtml(block.html) : null;
               const isCentered = style.align === 'center';
               const isBold =
                 typeof style.bold === 'boolean'
                   ? style.bold
                   : block.type === 'heading' || block.type === 'section';
+
+              const activeHighlightStyle = isCurrentLive
+                ? {
+                    borderLeftColor: highlightHex,
+                    backgroundColor: hexToRgba(highlightHex, isLight ? 0.12 : 0.14),
+                    boxShadow: `inset 0 0 0 1px ${hexToRgba(highlightHex, 0.45)}`,
+                  }
+                : undefined;
 
               return (
                 <div
@@ -394,24 +433,20 @@ export function LyricsReader({
                     }
                   }}
                   aria-current={isCurrentLive ? 'step' : undefined}
-                  className={`rounded-2xl px-4 py-2.5 sm:px-5 sm:py-3 transition-all duration-200 cursor-pointer border-l-4 ${
+                  data-active-highlight={isCurrentLive ? highlightHex : undefined}
+                  style={activeHighlightStyle}
+                  className={`rounded-2xl px-4 py-2.5 sm:px-5 sm:py-3 transition-all duration-150 cursor-pointer border-l-4 ${
                     isCurrentLive
-                      ? isLight
-                        ? 'opacity-100 border-amber-600 bg-amber-100/80 shadow-md ring-1 ring-amber-400/60'
-                        : 'opacity-100 border-amber-400 bg-amber-500/15 shadow-lg shadow-amber-500/5 ring-1 ring-amber-400/35'
-                      : isSelectedLocal
-                        ? isLight
-                          ? 'opacity-100 border-sky-600 bg-sky-100/70 ring-1 ring-sky-400'
-                          : 'opacity-100 border-sky-400 bg-sky-500/15 ring-1 ring-sky-400/50'
-                        : isPast
-                          ? 'opacity-50 border-transparent hover:opacity-80'
-                          : 'opacity-100 border-transparent hover:bg-white/5'
+                      ? 'opacity-100 shadow-lg'
+                      : isPast
+                        ? 'opacity-50 border-transparent hover:opacity-80'
+                        : 'opacity-100 border-transparent hover:bg-white/5'
                   }`}
                 >
                   {block.type === 'section' && (
                     <span
                       className={`inline-block mb-1 rounded-md px-2 py-0.5 text-xs font-bold uppercase tracking-wider ${
-                        isLight ? 'bg-amber-100 text-amber-800' : 'bg-amber-500/20 text-amber-300'
+                        isLight ? 'bg-slate-200 text-slate-800' : 'bg-zinc-800 text-zinc-200'
                       }`}
                     >
                       Section
@@ -426,6 +461,29 @@ export function LyricsReader({
                     >
                       Cue / Note
                     </span>
+                  )}
+
+                  {block.cue?.enabled && (
+                    <div className="mb-1 flex items-center justify-end">
+                      <span
+                        data-testid="block-auto-cue-badge"
+                        title={`Auto Cue: ${block.cue.text || block.text || ''} (${
+                          block.cue.leadBlocks ?? 1
+                        } block(s) before)`}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border ${
+                          isLight
+                            ? 'bg-violet-50 text-violet-800 border-violet-300'
+                            : 'bg-violet-500/15 text-violet-200 border-violet-400/35'
+                        }`}
+                      >
+                        <Bell className="h-3 w-3 shrink-0" />
+                        <span className="truncate max-w-[180px]" lang="mr">
+                          {block.cue.text
+                            ? `Auto Cue (${block.cue.leadBlocks ? `-${block.cue.leadBlocks}` : '0'}): ${block.cue.text}`
+                            : 'Auto Cue'}
+                        </span>
+                      </span>
+                    </div>
                   )}
 
                   <div
@@ -450,77 +508,17 @@ export function LyricsReader({
               );
             })}
           </div>
-
-          {/* Bottom anchor padding so last line can scroll up to 35% */}
-          <div className="h-[60vh]" aria-hidden="true" />
         </div>
       </div>
 
       {/* Scroll Dashes / Section Rail on right edge */}
       <ScrollDashesRail
         song={displaySong}
-        activeBlockId={isViewingLiveSong ? liveBlockId : null}
-        selectedBlockId={selectedLocalBlockId}
+        activeBlockId={effectiveActiveBlockId}
+        selectedBlockId={null}
         theme={theme}
         onSelectBlock={handleBlockOrDashClick}
       />
-
-      {/* Floating Detached / Shared Navigation Action Pill */}
-      {(showFloatingBar || sharingError) && (
-        <div className="pointer-events-none absolute bottom-3 left-0 right-0 z-20 flex flex-col items-center gap-2 px-4">
-          {sharingError && (
-            <div className="pointer-events-auto rounded-xl border border-red-500/40 bg-red-950/90 px-3 py-1.5 text-xs text-red-200 shadow-lg">
-              {sharingError}
-            </div>
-          )}
-
-          {showFloatingBar && (
-            <div
-              className={`pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border px-3 py-2 shadow-2xl backdrop-blur-md ${
-                isLight
-                  ? 'bg-white/95 border-slate-300 text-slate-900'
-                  : 'bg-zinc-900/95 border-zinc-700 text-zinc-100'
-              }`}
-            >
-              {!canControlShow && (
-                <button
-                  type="button"
-                  disabled={sharingBusy || connectionState !== 'connected'}
-                  onClick={handleSyncEveryoneHere}
-                  title={
-                    connectionState !== 'connected'
-                      ? 'Unavailable while offline'
-                      : 'Move all following devices to this line'
-                  }
-                  className="min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 disabled:cursor-not-allowed text-zinc-950 font-semibold text-sm px-4 py-2 transition shadow-md"
-                >
-                  {connectionState !== 'connected' ? (
-                    <WifiOff className="h-4 w-4" />
-                  ) : (
-                    <Send className="h-4 w-4" />
-                  )}
-                  <span>
-                    {sharingBusy
-                      ? 'Syncing...'
-                      : connectionState !== 'connected'
-                        ? 'Sync everyone here (Offline)'
-                        : 'Sync everyone here'}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleJumpToLiveClick}
-                className="min-h-[48px] inline-flex items-center gap-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-semibold text-sm px-4 py-2 transition shadow-md"
-              >
-                <ArrowDownToLine className="h-4 w-4" />
-                <span>Jump to live</span>
-              </button>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Sangat.Domain;
@@ -7,6 +9,10 @@ namespace Sangat.Api.Endpoints;
 
 public static class AuthEndpoints
 {
+    public const string DevAdminGoogleSub = "dev-raj-admin";
+    public const string DevAdminEmail = "raj@ritualbox.local";
+    public const string DevAdminName = "Raj (Dev Admin)";
+
     public static IEndpointRouteBuilder MapAuthEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/auth");
@@ -38,8 +44,44 @@ public static class AuthEndpoints
                 ct);
         }).AllowAnonymous();
 
-        group.MapPost("/dev-login", async (
-            DevLoginRequest req,
+        group.MapPost("/name-login", async (
+            NameLoginRequest req,
+            IOptions<AuthOptions> authOptions,
+            SangatDbContext db,
+            TokenService tokenService,
+            CancellationToken ct) =>
+        {
+            if (!authOptions.Value.AllowNameLogin)
+            {
+                return Results.NotFound(new { error = "Name login is disabled." });
+            }
+
+            if (string.IsNullOrWhiteSpace(req.Name))
+            {
+                return Results.BadRequest(new { error = "Name is required." });
+            }
+
+            var normalizedName = UnicodeTextNormalizer.NormalizeNfcPreservingJoiners(req.Name.Trim());
+            var slug = BuildSlug(normalizedName);
+            var email = $"{slug}@sangat.local";
+            var googleSub = $"name:{slug}";
+
+            return await IssueLoginResponseAsync(
+                db,
+                tokenService,
+                googleSub,
+                email,
+                normalizedName,
+                null,
+                req.DeviceId,
+                req.DeviceName,
+                req.Platform,
+                req.AppVersion,
+                ct);
+        }).AllowAnonymous();
+
+        group.MapPost("/dev-admin", async (
+            DevAdminLoginRequest? req,
             IOptions<AuthOptions> authOptions,
             IWebHostEnvironment env,
             SangatDbContext db,
@@ -53,23 +95,73 @@ public static class AuthEndpoints
 
             if (!devLoginEnabled)
             {
+                return Results.NotFound(new { error = "Dev admin login is disabled when Google ClientId is configured outside development." });
+            }
+
+            return await IssueLoginResponseAsync(
+                db,
+                tokenService,
+                DevAdminGoogleSub,
+                DevAdminEmail,
+                DevAdminName,
+                null,
+                req?.DeviceId,
+                req?.DeviceName,
+                req?.Platform,
+                req?.AppVersion,
+                ct);
+        }).AllowAnonymous();
+
+        group.MapPost("/dev-login", async (
+            DevLoginRequest req,
+            IOptions<AuthOptions> authOptions,
+            IWebHostEnvironment env,
+            SangatDbContext db,
+            TokenService tokenService,
+            CancellationToken ct) =>
+        {
+            var opts = authOptions.Value;
+            var devLoginEnabled = env.IsDevelopment()
+                || string.IsNullOrWhiteSpace(opts.GoogleClientId)
+                || opts.AllowDevLogin;
+
+            if (!devLoginEnabled && !opts.AllowNameLogin)
+            {
                 return Results.NotFound(new { error = "Dev login is disabled when Google ClientId is configured outside development." });
             }
 
-            if (string.IsNullOrWhiteSpace(req.Email) || string.IsNullOrWhiteSpace(req.Name))
+            if (string.IsNullOrWhiteSpace(req.Name))
             {
-                return Results.BadRequest(new { error = "Email and name are required." });
+                return Results.BadRequest(new { error = "Name is required." });
             }
 
-            var email = req.Email.Trim().ToLowerInvariant();
-            var googleSub = string.IsNullOrWhiteSpace(req.GoogleSub) ? $"dev:{email}" : req.GoogleSub.Trim();
+            var normalizedName = UnicodeTextNormalizer.NormalizeNfcPreservingJoiners(req.Name.Trim());
+            var hasEmail = !string.IsNullOrWhiteSpace(req.Email);
+            if (!devLoginEnabled && hasEmail)
+            {
+                return Results.NotFound(new { error = "Dev login is disabled when Google ClientId is configured outside development." });
+            }
+
+            string email;
+            string googleSub;
+            if (hasEmail)
+            {
+                email = req.Email!.Trim().ToLowerInvariant();
+                googleSub = string.IsNullOrWhiteSpace(req.GoogleSub) ? $"dev:{email}" : req.GoogleSub.Trim();
+            }
+            else
+            {
+                var slug = BuildSlug(normalizedName);
+                email = $"{slug}@sangat.local";
+                googleSub = string.IsNullOrWhiteSpace(req.GoogleSub) ? $"name:{slug}" : req.GoogleSub.Trim();
+            }
 
             return await IssueLoginResponseAsync(
                 db,
                 tokenService,
                 googleSub,
                 email,
-                UnicodeTextNormalizer.NormalizeNfcPreservingJoiners(req.Name.Trim()),
+                normalizedName,
                 null,
                 req.DeviceId,
                 req.DeviceName,
@@ -224,4 +316,28 @@ public static class AuthEndpoints
 
     private static UserDto ToUserDto(User user) =>
         new(user.Id, user.GoogleSub, user.Name, user.Email, user.PhotoUrl, user.CreatedAt);
+
+    private static string BuildSlug(string normalizedName)
+    {
+        var sb = new StringBuilder();
+        var prevDash = false;
+        foreach (var ch in normalizedName.ToLowerInvariant())
+        {
+            if (ch is (>= 'a' and <= 'z') or (>= '0' and <= '9'))
+            {
+                sb.Append(ch);
+                prevDash = false;
+            }
+            else if (!prevDash && sb.Length > 0)
+            {
+                sb.Append('-');
+                prevDash = true;
+            }
+        }
+        var ascii = sb.ToString().Trim('-');
+        if (!string.IsNullOrEmpty(ascii)) return ascii;
+
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalizedName));
+        return "user-" + Convert.ToHexString(hash).ToLowerInvariant()[..10];
+    }
 }

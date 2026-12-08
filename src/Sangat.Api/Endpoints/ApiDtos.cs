@@ -30,9 +30,22 @@ public sealed record GoogleLoginRequest(
     Guid? DeviceId = null);
 
 public sealed record DevLoginRequest(
-    string Email,
-    string Name,
+    string? Email = null,
+    string Name = "",
     string? GoogleSub = null,
+    string? DeviceName = null,
+    string? Platform = null,
+    string? AppVersion = null,
+    Guid? DeviceId = null);
+
+public sealed record NameLoginRequest(
+    string Name,
+    string? DeviceName = null,
+    string? Platform = null,
+    string? AppVersion = null,
+    Guid? DeviceId = null);
+
+public sealed record DevAdminLoginRequest(
     string? DeviceName = null,
     string? Platform = null,
     string? AppVersion = null,

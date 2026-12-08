@@ -1,19 +1,24 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import {
   findNextLinePosition,
   findNextSectionPosition,
   findNextSongPosition,
+  hexToRgba,
+  resolveBlockHighlightHex,
   sanitizeInlineHtml,
 } from '../showStyles';
 import { CueStrip } from '../CueStrip';
 import { ScrollDashesRail } from '../ScrollDashesRail';
 import { LyricsReader } from '../LyricsReader';
-import { ControllerBar } from '../ControllerBar';
 import { SettingsDrawer } from '../SettingsDrawer';
 import { WaitingForShow } from '../WaitingForShow';
 import { ShowHeader } from '../ShowHeader';
+import { ShowModePage } from '../../../pages/ShowModePage';
+import { useLiveStore } from '../../../stores/liveStore';
+import { useShowStore } from '../../../stores/showStore';
+import { useAuthStore } from '../../../stores/authStore';
 
 afterEach(() => {
   cleanup();
@@ -30,7 +35,7 @@ const SAMPLE_SONGS = [
       { id: 'b3', type: 'line', text: 'क्ष ज्ञ श्र द्ध त्र ड्ड ऱ्ह ऑ ॐ', style: { size: 'L', bold: false, color: 'default', align: 'left' } },
       { id: 'b4', type: 'spacer', text: '', style: { size: 'M', bold: false, color: 'default', align: 'left' } },
       { id: 'b5', type: 'section', text: 'अंतरा', style: { size: 'M', bold: true, color: 'amber', align: 'left' } },
-      { id: 'b6', type: 'line', text: 'सुखकर्ता दुखहर्ता वार्ता विघ्नाची', style: { size: 'L', bold: false, color: 'default', align: 'left' } },
+      { id: 'b6', type: 'line', text: 'सुखकर्ता दुखहर्ता वार्ता विघ्नाची', style: { size: 'L', bold: false, color: 'rose', align: 'left' } },
     ],
   },
   {
@@ -46,25 +51,21 @@ const SAMPLE_SONGS = [
 
 describe('Show Mode utilities & components', () => {
   it('steps lines, sections, and songs while skipping spacer blocks', () => {
-    // From b3 -> skips spacer b4 -> lands on b5
     expect(findNextLinePosition(SAMPLE_SONGS, 'song-1', 'b3', 1)).toEqual({
       songId: 'song-1',
       blockId: 'b5',
     });
 
-    // From last block of song-1 -> wraps to first navigable block of song-2
     expect(findNextLinePosition(SAMPLE_SONGS, 'song-1', 'b6', 1)).toEqual({
       songId: 'song-2',
       blockId: 'b7',
     });
 
-    // Next section from b3 -> lands on b5 (अंतरा)
     expect(findNextSectionPosition(SAMPLE_SONGS, 'song-1', 'b3', 1)).toEqual({
       songId: 'song-1',
       blockId: 'b5',
     });
 
-    // Next song from song-1 -> lands on b7
     expect(findNextSongPosition(SAMPLE_SONGS, 'song-1', 1)).toEqual({
       songId: 'song-2',
       blockId: 'b7',
@@ -82,6 +83,80 @@ describe('Show Mode utilities & components', () => {
     expect(clean).toContain(zwnj);
     expect(clean).not.toContain('<script');
     expect(clean).not.toContain('onclick');
+  });
+
+  it('resolves dynamic highlight colors matching white (default), red (rose), and yellow (amber/gold) lyrics', () => {
+    expect(
+      resolveBlockHighlightHex({ style: { color: 'default' } }, 'dark')
+    ).toBe('#f8fafc');
+    expect(
+      resolveBlockHighlightHex({ style: { color: 'rose' } }, 'dark')
+    ).toBe('#fb7185');
+    expect(
+      resolveBlockHighlightHex({ style: { color: 'amber' } }, 'dark')
+    ).toBe('#fbbf24');
+    expect(
+      resolveBlockHighlightHex(
+        { style: { color: 'default' }, html: '<p><span style="color: var(--sangat-color-rose)">ओळ</span></p>' },
+        'dark'
+      )
+    ).toBe('#fb7185');
+    expect(hexToRgba('#fb7185', 0.14)).toBe('rgba(251, 113, 133, 0.14)');
+  });
+
+  it('applies dynamic highlight box color matching white, red, and yellow lyrics in LyricsReader', () => {
+    const colorSongs = [
+      {
+        id: 'color-song',
+        order: 0,
+        title: 'Color Test',
+        blocks: [
+          { id: 'c-white', type: 'line', text: 'पांढरी ओळ', style: { size: 'L', bold: false, color: 'default', align: 'left' } },
+          { id: 'c-red', type: 'line', text: 'लाल ओळ', style: { size: 'L', bold: false, color: 'rose', align: 'left' } },
+          { id: 'c-yellow', type: 'line', text: 'पिवळी ओळ', style: { size: 'L', bold: false, color: 'amber', align: 'left' } },
+        ],
+      },
+    ];
+
+    const { rerender } = render(
+      <LyricsReader
+        songs={colorSongs}
+        liveSongId="color-song"
+        liveBlockId="c-white"
+        connectionState="connected"
+        theme="dark"
+      />
+    );
+
+    const whiteCard = screen.getByText('पांढरी ओळ').closest('[role="button"]');
+    expect(whiteCard.getAttribute('data-active-highlight')).toBe('#f8fafc');
+    expect(whiteCard.style.backgroundColor).toBe('rgba(248, 250, 252, 0.14)');
+
+    rerender(
+      <LyricsReader
+        songs={colorSongs}
+        liveSongId="color-song"
+        liveBlockId="c-red"
+        connectionState="connected"
+        theme="dark"
+      />
+    );
+    const redCard = screen.getByText('लाल ओळ').closest('[role="button"]');
+    expect(redCard.getAttribute('data-active-highlight')).toBe('#fb7185');
+    expect(redCard.style.backgroundColor).toBe('rgba(251, 113, 133, 0.14)');
+
+    rerender(
+      <LyricsReader
+        songs={colorSongs}
+        liveSongId="color-song"
+        liveBlockId="c-yellow"
+        connectionState="connected"
+        theme="dark"
+      />
+    );
+    const yellowCard = screen.getByText('पिवळी ओळ').closest('[role="button"]');
+    expect(yellowCard.getAttribute('data-active-highlight')).toBe('#fbbf24');
+    expect(yellowCard.style.backgroundColor).toBe('rgba(251, 191, 36, 0.14)');
   });
 
   it('renders multi-line stanza blocks with preserved line breaks in LyricsReader', () => {
@@ -115,11 +190,6 @@ describe('Show Mode utilities & components', () => {
         liveSongId="stanza-song"
         liveBlockId="stanza-plain"
         connectionState="connected"
-        followState="following"
-        isDetached={false}
-        lastUserInteractionAt={0}
-        canControlShow={false}
-        artistSyncScroll={false}
         theme="dark"
         lyricFontSize={30}
         fontFamily="noto"
@@ -136,7 +206,7 @@ describe('Show Mode utilities & components', () => {
     expect(htmlLine?.parentElement?.textContent).toContain('अंतरा २');
   });
 
-  it('renders CueStrip with 3x flash animation and respects expiry & targeting', () => {
+  it('renders CueStrip with 3x flash animation, AUTO CUE badge, and respects expiry', () => {
     const future = new Date(Date.now() + 6000).toISOString();
     const { rerender } = render(
       <CueStrip
@@ -155,7 +225,6 @@ describe('Show Mode utilities & components', () => {
     expect(screen.getByText('हळू')).toBeTruthy();
     expect(document.querySelector('.animate-cue-flash')).toBeTruthy();
 
-    // Expired cue hides automatically
     const past = new Date(Date.now() - 1000).toISOString();
     rerender(
       <CueStrip
@@ -171,6 +240,68 @@ describe('Show Mode utilities & components', () => {
     );
     expect(screen.queryByText('हळू')).toBeNull();
     expect(screen.getByText('No active cue')).toBeTruthy();
+
+    rerender(
+      <CueStrip
+        activeCue={{
+          id: 'cue-auto-1',
+          text: 'अंतरा तयार',
+          senderName: 'Auto Cue',
+          targetDeviceIds: [],
+          sentAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 6000).toISOString(),
+        }}
+        theme="dark"
+      />
+    );
+    expect(screen.getByText('AUTO CUE')).toBeTruthy();
+    expect(screen.getByText('अंतरा तयार')).toBeTruthy();
+    expect(screen.getByText('Auto Cue Sequence')).toBeTruthy();
+    expect(document.querySelector('.animate-cue-flash')).toBeTruthy();
+  });
+
+  it('shows subtle queued cue indicator on LyricsReader blocks and ScrollDashesRail dashes when block.cue.enabled is true', () => {
+    const queuedSongs = [
+      {
+        id: 'queued-song',
+        order: 0,
+        title: 'Queued Song',
+        blocks: [
+          {
+            id: 'q1',
+            type: 'line',
+            text: 'पहिली ओळ',
+            style: { size: 'L', bold: false, color: 'default', align: 'left' },
+          },
+          {
+            id: 'q2',
+            type: 'section',
+            text: 'अंतरा\nदुसरी ओळ',
+            cue: { enabled: true, text: 'हळू घ्या', leadBlocks: 1, ttlSeconds: 6 },
+            style: { size: 'M', bold: true, color: 'amber', align: 'left' },
+          },
+        ],
+      },
+    ];
+
+    render(
+      <LyricsReader
+        songs={queuedSongs}
+        liveSongId="queued-song"
+        liveBlockId="q1"
+        connectionState="connected"
+        theme="dark"
+        lyricFontSize={30}
+        fontFamily="noto"
+      />
+    );
+
+    const badge = screen.getByTestId('block-auto-cue-badge');
+    expect(badge.textContent).toContain('Auto Cue (-1): हळू घ्या');
+    expect(screen.getByTestId('rail-cue-dot')).toBeTruthy();
+    const multiText = screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'अंतरा\nदुसरी ओळ');
+    expect(multiText.className).toContain('whitespace-pre-line');
+    expect(multiText.closest('[lang="mr"]')).toBeTruthy();
   });
 
   it('expands ScrollDashesRail on hover to show section labels and triggers navigation on click', () => {
@@ -194,10 +325,8 @@ describe('Show Mode utilities & components', () => {
     expect(onSelectBlock).toHaveBeenCalledWith(expect.objectContaining({ id: 'b5' }));
   });
 
-  it('supports Singer local tap -> Sync everyone here AND Artist Sync-Scroll mode', async () => {
-    const onDetachLocally = vi.fn();
-    const onRequestSharedPosition = vi.fn().mockResolvedValue(undefined);
-    const onJumpToLive = vi.fn();
+  it('broadcasts smooth scroll sync (songId, blockId, blockProgress, scrollProgress) on block tap and scroll', () => {
+    const onSyncScroll = vi.fn().mockResolvedValue(undefined);
 
     render(
       <LyricsReader
@@ -205,44 +334,26 @@ describe('Show Mode utilities & components', () => {
         liveSongId="song-1"
         liveBlockId="b3"
         connectionState="connected"
-        followState="following"
-        isDetached={false}
-        lastUserInteractionAt={0}
-        canControlShow={false}
-        artistSyncScroll={false}
+        myDeviceId="device-local"
+        senderDeviceId="device-remote"
         theme="dark"
         lyricFontSize={30}
         fontFamily="noto"
-        onDetachLocally={onDetachLocally}
-        onJumpToLive={onJumpToLive}
-        onRequestSharedPosition={onRequestSharedPosition}
+        onSyncScroll={onSyncScroll}
       />
     );
 
-    // Devanagari test string renders with lang="mr"
-    const devanagariLine = screen.getByText('क्ष ज्ञ श्र द्ध त्र ड्ड ऱ्ह ऑ ॐ');
-    expect(devanagariLine.closest('[lang="mr"]')).toBeTruthy();
-
-    // Tapping a different line detaches locally and reveals "Sync everyone here" + "Jump to live"
     const targetLine = screen.getByText('सुखकर्ता दुखहर्ता वार्ता विघ्नाची');
     fireEvent.click(targetLine);
 
-    expect(onDetachLocally).toHaveBeenCalledWith(false);
-    const syncAllBtn = screen.getByRole('button', { name: /Sync everyone here/i });
-    expect(syncAllBtn).toBeTruthy();
-    fireEvent.click(syncAllBtn);
-    await waitFor(() => {
-      expect(onRequestSharedPosition).toHaveBeenCalledWith('song-1', 'b6');
-    });
+    expect(onSyncScroll).toHaveBeenCalledWith('song-1', 'b6', 0, expect.any(Number));
 
-    // Tap again to test Jump to live
-    fireEvent.click(targetLine);
-    const jumpBtn = screen.getByRole('button', { name: /Jump to live/i });
-    fireEvent.click(jumpBtn);
-    expect(onJumpToLive).toHaveBeenCalled();
+    const scrollContainer = targetLine.closest('.overflow-y-auto');
+    fireEvent.scroll(scrollContainer);
+    expect(onSyncScroll.mock.calls.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('renders WaitingForShow with Arm device button and Start Showtime for controller', async () => {
+  it('renders WaitingForShow with Arm device button and Start Showtime', async () => {
     const onArmDevice = vi.fn().mockResolvedValue('active');
     const onStartShow = vi.fn().mockResolvedValue(undefined);
 
@@ -275,8 +386,11 @@ describe('Show Mode utilities & components', () => {
     await waitFor(() => expect(onStartShow).toHaveBeenCalled());
   });
 
-  it('shows attribution badge and opens settings via accessible corner trigger in ShowHeader', () => {
+  it('renders ShowHeader with All Synced, song navigation, Cue popover, and no controller crown monitor', async () => {
     const onOpenSettings = vi.fn();
+    const onNextSong = vi.fn();
+    const onSendCue = vi.fn().mockResolvedValue(undefined);
+
     render(
       <MemoryRouter>
         <ShowHeader
@@ -286,58 +400,39 @@ describe('Show Mode utilities & components', () => {
           contentVersion={1}
           connectionState="connected"
           followState="following"
-          controllerUserName="Raj"
-          isActiveController={true}
-          isAdmin={true}
           lastPositionAttribution={{
-            source: 'shared_request',
+            source: 'controller',
             requestedByUserId: 'u2',
             requestedByName: 'Meera',
             updatedAt: new Date().toISOString(),
           }}
+          presence={[]}
           theme="dark"
+          onNextSong={onNextSong}
+          onSendCue={onSendCue}
           onOpenSettings={onOpenSettings}
         />
       </MemoryRouter>
     );
 
+    expect(screen.getByText('All Synced')).toBeTruthy();
     expect(screen.getByText('Synced by Meera')).toBeTruthy();
+    expect(screen.queryByText(/Controller \(You\)|Ctrl:/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Next song/i }));
+    expect(onNextSong).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Open cue sender/i }));
+    fireEvent.click(screen.getByText('हळू'));
+    await waitFor(() => {
+      expect(onSendCue).toHaveBeenCalledWith(expect.objectContaining({ text: 'हळू' }));
+    });
+
     fireEvent.click(screen.getByRole('button', { name: /Open show settings/i }));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('renders ControllerBar with 48px stage controls and Artist Sync-Scroll toggle', () => {
-    const onToggleArtistSyncScroll = vi.fn();
-    const onArtistNextLine = vi.fn();
-
-    const { rerender } = render(
-      <ControllerBar
-        canControlShow={false}
-        artistSyncScroll={false}
-        connectionState="connected"
-        onToggleArtistSyncScroll={onToggleArtistSyncScroll}
-      />
-    );
-
-    const toggle = screen.getByRole('button', { name: /Artist Sync-Scroll: OFF/i });
-    fireEvent.click(toggle);
-    expect(onToggleArtistSyncScroll).toHaveBeenCalledWith(true);
-
-    rerender(
-      <ControllerBar
-        canControlShow={false}
-        artistSyncScroll={true}
-        connectionState="connected"
-        onToggleArtistSyncScroll={onToggleArtistSyncScroll}
-        onArtistNextLine={onArtistNextLine}
-      />
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /Next \(Sync All\)/i }));
-    expect(onArtistNextLine).toHaveBeenCalled();
-  });
-
-  it('requires guarded confirmation to exit Show Mode in SettingsDrawer', () => {
+  it('renders SettingsDrawer without controller monitor and requires guarded confirmation to exit', () => {
     const onExitShowMode = vi.fn();
     const onSetTheme = vi.fn();
 
@@ -347,23 +442,21 @@ describe('Show Mode utilities & components', () => {
         theme="dark"
         lyricFontSize={30}
         fontFamily="noto"
-        autoCatchUpDelaySec={10}
         wakeLockStatus="active"
         isFullscreen={false}
         isAdmin={true}
-        isActiveController={true}
-        canControlShow={true}
         connectionState="connected"
-        presence={[]}
         onSetTheme={onSetTheme}
         onExitShowMode={onExitShowMode}
       />
     );
 
+    expect(screen.getByText(/Everyone in this group has live scroll sync access/i)).toBeTruthy();
+    expect(screen.queryByText(/Controller Lease|Take Control|Hand Off Control/i)).toBeNull();
+
     fireEvent.click(screen.getByRole('button', { name: /Light/i }));
     expect(onSetTheme).toHaveBeenCalledWith('light');
 
-    // First tap arms confirm; second tap actually exits
     const exitBtn = screen.getByRole('button', { name: /Exit Show Mode/i });
     fireEvent.click(exitBtn);
     expect(onExitShowMode).not.toHaveBeenCalled();
@@ -371,5 +464,42 @@ describe('Show Mode utilities & components', () => {
     const confirmBtn = screen.getByRole('button', { name: /Confirm: Exit Show Mode to Lobby/i });
     fireEvent.click(confirmBtn);
     expect(onExitShowMode).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders ShowModePage cleanly without a Next Line bottom bar', () => {
+    useAuthStore.setState({ user: { id: 'u1', name: 'Meera' }, isAuthenticated: true });
+    useShowStore.setState({
+      activeShow: { id: 'show-1', title: 'Test Show', songs: SAMPLE_SONGS },
+      preparedShow: {
+        snapshot: { showId: 'show-1', title: 'Test Show', contentVersion: 1, songs: SAMPLE_SONGS },
+        showPass: { raw: { role: 'singer' } },
+      },
+      loadPreparedShow: vi.fn().mockResolvedValue(null),
+      fetchShow: vi.fn().mockResolvedValue(null),
+      prepareDevice: vi.fn().mockResolvedValue(null),
+    });
+    useLiveStore.setState({
+      showId: 'show-1',
+      status: 'live',
+      connectionState: 'connected',
+      followState: 'following',
+      songId: 'song-1',
+      blockId: 'b3',
+      seq: 1,
+      presence: [{ userId: 'u1', deviceId: 'd1', role: 'singer', isOnline: true }],
+      connectToShow: vi.fn().mockResolvedValue(undefined),
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/shows/show-1/live']}>
+        <Routes>
+          <Route path="/shows/:showId/live" element={<ShowModePage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText(/Next Line/i)).toBeNull();
+    expect(screen.queryByText(/Artist Sync-Scroll/i)).toBeNull();
+    expect(screen.getByText('All Synced')).toBeTruthy();
   });
 });

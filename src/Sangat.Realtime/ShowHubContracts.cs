@@ -22,14 +22,20 @@ public sealed record SetPositionRequest(
     [property: JsonPropertyName("showId")] Guid ShowId,
     [property: JsonPropertyName("songId")] Guid SongId,
     [property: JsonPropertyName("blockId")] string BlockId,
-    [property: JsonPropertyName("controllerEpoch")] long ControllerEpoch,
-    [property: JsonPropertyName("requestId")] string RequestId);
+    [property: JsonPropertyName("controllerEpoch")] long ControllerEpoch = 0,
+    [property: JsonPropertyName("requestId")] string RequestId = "",
+    [property: JsonPropertyName("blockProgress")] double BlockProgress = 0.0,
+    [property: JsonPropertyName("scrollProgress")] double ScrollProgress = 0.0,
+    [property: JsonPropertyName("senderDeviceId")] Guid? SenderDeviceId = null);
 
 public sealed record RequestSharedPositionRequest(
     [property: JsonPropertyName("showId")] Guid ShowId,
     [property: JsonPropertyName("songId")] Guid SongId,
     [property: JsonPropertyName("blockId")] string BlockId,
-    [property: JsonPropertyName("requestId")] string RequestId);
+    [property: JsonPropertyName("requestId")] string RequestId = "",
+    [property: JsonPropertyName("blockProgress")] double BlockProgress = 0.0,
+    [property: JsonPropertyName("scrollProgress")] double ScrollProgress = 0.0,
+    [property: JsonPropertyName("senderDeviceId")] Guid? SenderDeviceId = null);
 
 public sealed record SendCueRequest(
     [property: JsonPropertyName("showId")] Guid ShowId,
@@ -42,14 +48,14 @@ public sealed record SendCueRequest(
 
 public sealed record ClearCueRequest(
     [property: JsonPropertyName("showId")] Guid ShowId,
-    [property: JsonPropertyName("controllerEpoch")] long ControllerEpoch,
+    [property: JsonPropertyName("controllerEpoch")] long ControllerEpoch = 0,
     [property: JsonPropertyName("requestId")] string? RequestId = null);
 
 public sealed record HandOffControlRequest(
     [property: JsonPropertyName("showId")] Guid ShowId,
     [property: JsonPropertyName("targetUserId")] Guid TargetUserId,
     [property: JsonPropertyName("targetDeviceId")] Guid TargetDeviceId,
-    [property: JsonPropertyName("controllerEpoch")] long ControllerEpoch);
+    [property: JsonPropertyName("controllerEpoch")] long ControllerEpoch = 0);
 
 public sealed record AssignControllerRequest(
     [property: JsonPropertyName("showId")] Guid ShowId,
@@ -125,7 +131,10 @@ public sealed record StateSnapshotEvent(
     [property: JsonPropertyName("controllerEpoch")] long ControllerEpoch,
     [property: JsonPropertyName("activeCue")] ActiveCueDto? ActiveCue,
     [property: JsonPropertyName("presence")] List<DevicePresenceDto> Presence,
-    [property: JsonPropertyName("readiness")] List<ShowDeviceReadinessDto> Readiness);
+    [property: JsonPropertyName("readiness")] List<ShowDeviceReadinessDto> Readiness,
+    [property: JsonPropertyName("blockProgress")] double BlockProgress = 0.0,
+    [property: JsonPropertyName("scrollProgress")] double ScrollProgress = 0.0,
+    [property: JsonPropertyName("senderDeviceId")] Guid? SenderDeviceId = null);
 
 public sealed record PositionChangedEvent(
     [property: JsonPropertyName("showId")] Guid ShowId,
@@ -137,7 +146,10 @@ public sealed record PositionChangedEvent(
     [property: JsonPropertyName("requestedByName")] string RequestedByName,
     [property: JsonPropertyName("controllerEpoch")] long ControllerEpoch,
     [property: JsonPropertyName("requestId")] string? RequestId,
-    [property: JsonPropertyName("updatedAt")] DateTimeOffset UpdatedAt);
+    [property: JsonPropertyName("updatedAt")] DateTimeOffset UpdatedAt,
+    [property: JsonPropertyName("blockProgress")] double BlockProgress = 0.0,
+    [property: JsonPropertyName("scrollProgress")] double ScrollProgress = 0.0,
+    [property: JsonPropertyName("senderDeviceId")] Guid? SenderDeviceId = null);
 
 public sealed record ShowStartedEvent(
     [property: JsonPropertyName("showId")] Guid ShowId,

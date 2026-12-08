@@ -41,6 +41,7 @@ import {
   createBlock,
   getThemeCssVars,
   normalizeBlocks,
+  normalizeCue,
 } from '../components/editor/blockSchema';
 import BlockItem from '../components/editor/BlockItem';
 import SongSidebar from '../components/editor/SongSidebar';
@@ -58,6 +59,7 @@ function cloneDraft(title, blocks) {
     blocks: blocks.map((b) => ({
       ...b,
       style: { ...(b.style || {}) },
+      cue: b.cue ? { ...b.cue } : null,
     })),
   };
 }
@@ -195,6 +197,7 @@ export function EditorPage() {
       ...b,
       text: normalizeNfc(b.text || ''),
       html: typeof b.html === 'string' && b.html.length > 0 ? normalizeNfc(b.html) : null,
+      cue: b.type === 'spacer' ? null : normalizeCue(b.cue),
     }));
 
     setLocalSaveState('saving');
@@ -409,6 +412,7 @@ export function EditorPage() {
           level: option.type === 'heading' ? option.level : null,
           text: option.type === 'spacer' || clearText ? '' : b.text,
           html: option.type === 'spacer' || clearText ? null : b.html,
+          cue: option.type === 'spacer' ? null : b.cue,
           style: {
             ...option.defaultStyle,
             align,
@@ -427,6 +431,18 @@ export function EditorPage() {
     (blockId, stylePatch) => {
       const nextBlocks = draftRef.current.blocks.map((b) =>
         b.id === blockId ? { ...b, style: { ...b.style, ...stylePatch } } : b
+      );
+      applyDraftMutation(draftRef.current.title, nextBlocks);
+    },
+    [applyDraftMutation]
+  );
+
+  const handleChangeBlockCue = useCallback(
+    (blockId, nextCue) => {
+      const nextBlocks = draftRef.current.blocks.map((b) =>
+        b.id === blockId
+          ? { ...b, cue: b.type === 'spacer' ? null : normalizeCue(nextCue) }
+          : b
       );
       applyDraftMutation(draftRef.current.title, nextBlocks);
     },
@@ -1028,6 +1044,7 @@ export function EditorPage() {
                           onPasteLines={handlePasteLines}
                           onMoveFocus={handleMoveFocus}
                           onDeleteBlock={handleDeleteBlock}
+                          onChangeCue={handleChangeBlockCue}
                         />
                       ))}
                     </div>
@@ -1119,6 +1136,7 @@ export function EditorPage() {
           <div className="absolute inset-y-0 right-0 z-30 w-72 shrink-0 overflow-hidden shadow-2xl lg:static lg:shadow-none">
             <BlockInspector
               block={selectedBlock}
+              blocks={blocks}
               blockIndex={selectedBlockIndex}
               totalBlocks={blocks.length}
               song={activeSong}
@@ -1127,8 +1145,10 @@ export function EditorPage() {
               readOnly={readOnly}
               publishing={publishing}
               onCollapse={() => setInspectorOpen(false)}
+              onSelectBlock={(id) => setSelectedBlockId(id)}
               onChangeType={handleChangeBlockType}
               onChangeStyle={handleChangeBlockStyle}
+              onChangeCue={handleChangeBlockCue}
               onDuplicateBlock={handleDuplicateBlock}
               onMoveBlock={handleMoveBlock}
               onDeleteBlock={handleDeleteBlock}

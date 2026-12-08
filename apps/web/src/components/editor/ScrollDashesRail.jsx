@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { hexToRgba, resolveBlockHighlightHex } from './blockSchema';
 
 export default function ScrollDashesRail({
   blocks = [],
@@ -44,6 +45,7 @@ export default function ScrollDashesRail({
       {navBlocks.map((block) => {
         const isSectionOrHeading = block.type === 'section' || block.type === 'heading';
         const isActive = block.id === activeBlockId;
+        const highlightHex = resolveBlockHighlightHex(block, theme);
         const label =
           block.text?.trim() || (block.type === 'section' ? 'Section' : block.type === 'heading' ? 'Heading' : 'Line');
 
@@ -55,7 +57,7 @@ export default function ScrollDashesRail({
             data-testid={`scroll-dash-${block.id}`}
             onClick={() => onSelectBlock?.(block.id)}
             className={`group flex w-full items-center justify-end gap-2 rounded-md py-0.5 text-right transition-colors ${
-              expanded ? 'px-1.5 hover:bg-amber-500/10' : 'px-0.5'
+              expanded ? 'px-1.5 hover:bg-slate-500/15' : 'px-0.5'
             }`}
           >
             {expanded && isSectionOrHeading && (
@@ -63,13 +65,12 @@ export default function ScrollDashesRail({
                 lang="mr"
                 className={`truncate text-xs font-semibold ${
                   isActive
-                    ? isDark
-                      ? 'text-amber-300'
-                      : 'text-amber-700'
+                    ? ''
                     : isDark
                       ? 'text-slate-200'
                       : 'text-slate-800'
                 }`}
+                style={isActive ? { color: highlightHex } : undefined}
               >
                 {label}
               </span>
@@ -77,21 +78,24 @@ export default function ScrollDashesRail({
             {expanded && !isSectionOrHeading && isActive && (
               <span
                 lang="mr"
-                className={`truncate text-[11px] ${
-                  isDark ? 'text-amber-200/90' : 'text-amber-700'
-                }`}
+                className="truncate text-[11px]"
+                style={{ color: highlightHex }}
               >
                 {label}
               </span>
             )}
             <span
               className={`block shrink-0 rounded-full transition-all ${
-                isSectionOrHeading ? 'h-[3px] w-5' : 'h-[2px] w-2.5'
+                isActive
+                  ? 'w-6'
+                  : isSectionOrHeading
+                    ? 'w-5'
+                    : 'w-2.5'
+              } ${
+                isSectionOrHeading ? 'h-[3px]' : 'h-[2px]'
               } ${
                 isActive
-                  ? isDark
-                    ? 'w-6 bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.75)]'
-                    : 'w-6 bg-amber-600'
+                  ? ''
                   : isSectionOrHeading
                     ? isDark
                       ? 'bg-slate-400 group-hover:bg-slate-200'
@@ -100,6 +104,14 @@ export default function ScrollDashesRail({
                       ? 'bg-slate-600 group-hover:bg-slate-400'
                       : 'bg-slate-300 group-hover:bg-slate-600'
               }`}
+              style={
+                isActive
+                  ? {
+                      backgroundColor: highlightHex,
+                      boxShadow: `0 0 8px ${hexToRgba(highlightHex, 0.75)}`,
+                    }
+                  : undefined
+              }
             />
           </button>
         );

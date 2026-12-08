@@ -40,6 +40,12 @@ Stored as a JSON array in `Songs.content` and inside `ShowSnapshot.publishedCont
     "bold": false,
     "color": "default | amber | sky | emerald | rose | violet | slate | gold",
     "align": "left | center"
+  },
+  "cue": {
+    "enabled": false,
+    "text": "हळू",
+    "leadBlocks": 1,
+    "ttlSeconds": 6
   }
 }
 ```
@@ -47,6 +53,7 @@ Stored as a JSON array in `Songs.content` and inside `ShowSnapshot.publishedCont
 - `level`: `1 | 2 | 3` (used when `type === "heading"`, optional/null otherwise).
 - `html`: optional sanitized inline HTML (for inline bold/color marks).
 - `style`: defaults to `{ "size": "L", "bold": false, "color": "default", "align": "left" }`.
+- `cue`: optional Auto Cue Sequence configuration (`enabled`, NFC-normalized `text` max 48 chars, `leadBlocks` 0..5, `ttlSeconds` 1..30 default 6). When live position enters `[j - leadBlocks, j]`, the server automatically broadcasts `CueFlashed` with `senderName: "Auto Cue"`.
 
 ---
 
@@ -57,7 +64,9 @@ Stored as a JSON array in `Songs.content` and inside `ShowSnapshot.publishedCont
 | Method | Path | Auth | Request Body | Response |
 |---|---|---|---|---|
 | POST | `/api/auth/google` | Anonymous | `{ idToken, deviceName?, platform?, appVersion? }` | `AuthResponse` |
-| POST | `/api/auth/dev-login` | Anonymous (Dev or empty Google ClientId) | `{ email, name, googleSub?, deviceName?, platform?, appVersion? }` | `AuthResponse` |
+| POST | `/api/auth/name-login` | Anonymous (`AllowNameLogin` default true) | `{ name, deviceId?, deviceName?, platform?, appVersion? }` | `AuthResponse` |
+| POST | `/api/auth/dev-admin` | Anonymous (Dev or empty Google ClientId) | `{ deviceId?, deviceName?, platform?, appVersion? }` | `AuthResponse` (hardcoded `dev-raj-admin`) |
+| POST | `/api/auth/dev-login` | Anonymous (Dev or empty Google ClientId) | `{ email?, name, googleSub?, deviceName?, platform?, appVersion? }` | `AuthResponse` |
 | POST | `/api/auth/refresh` | Anonymous | `{ refreshToken, deviceId? }` | `AuthResponse` |
 | POST | `/api/auth/logout` | Auth | `{ refreshToken? }` | `204 No Content` |
 | GET | `/api/auth/me` | Auth | — | `UserDto` |
@@ -147,10 +156,10 @@ Signed with **ECDSA P-256 (`ES256`)**; valid for **48 hours**.
 2. `RequestState(showId)`
 3. `StartShow({ showId, requestId? })` — Admin or active Controller
 4. `EndShow({ showId, requestId? })` — Admin or active Controller
-5. `SetPosition({ showId, songId, blockId, controllerEpoch, requestId })` — Admin or active Controller; checks `controllerEpoch` & snapshot target
-6. `RequestSharedPosition({ showId, songId, blockId, requestId })` — Any approved show participant (`admin`, `editor`, `singer`); no `controllerEpoch` required, never alters `controllerEpoch` or controller lease
-7. `SendCue({ showId, text, icon?, targetDeviceIds?, ttlSeconds?, controllerEpoch, requestId })` — Admin or active Controller; max 48 chars; default `ttlSeconds = 6`
-8. `ClearCue({ showId, controllerEpoch, requestId? })` — Admin or active Controller
+5. `SetPosition({ showId, songId, blockId, controllerEpoch?, requestId?, blockProgress?, scrollProgress? })` — Any active approved group member (`admin`, `editor`, `singer`); smooth scroll coordinates (`0..1`) + `senderDeviceId` broadcast
+6. `RequestSharedPosition({ showId, songId, blockId, requestId?, blockProgress?, scrollProgress? })` — Any active approved group member (`admin`, `editor`, `singer`)
+7. `SendCue({ showId, text, icon?, targetDeviceIds?, ttlSeconds?, controllerEpoch?, requestId? })` — Any active approved group member; max 48 chars; default `ttlSeconds = 6`
+8. `ClearCue({ showId, controllerEpoch?, requestId? })` — Any active approved group member
 9. `HandOffControl({ showId, targetUserId, targetDeviceId, controllerEpoch })` — Active Controller or Admin
 10. `AssignController({ showId, targetUserId, targetDeviceId })` — Admin only
 11. `TakeControl({ showId, deviceId? })` — Admin only
@@ -168,6 +177,9 @@ Signed with **ECDSA P-256 (`ES256`)**; valid for **48 hours**.
      "contentVersion": 3,
      "songId": "...",
      "blockId": "...",
+     "blockProgress": 0.0,
+     "scrollProgress": 0.0,
+     "senderDeviceId": "...",
      "seq": 12,
      "controllerUserId": "...",
      "controllerUserName": "...",
@@ -198,7 +210,7 @@ Signed with **ECDSA P-256 (`ES256`)**; valid for **48 hours**.
      "readiness": []
    }
    ```
-2. `PositionChanged({ showId, songId, blockId, seq, source, requestedByUserId, requestedByName, controllerEpoch, requestId, updatedAt })`
+2. `PositionChanged({ showId, songId, blockId, seq, source, requestedByUserId, requestedByName, controllerEpoch, requestId, updatedAt, blockProgress, scrollProgress, senderDeviceId })`
    - `source`: `"controller" | "shared_request" | "show_start"`
 3. `ShowStarted({ showId, songId, blockId, seq, contentVersion, controllerUserId, controllerDeviceId, controllerEpoch, startedAt })`
 4. `ShowEnded({ showId, endedAt })`

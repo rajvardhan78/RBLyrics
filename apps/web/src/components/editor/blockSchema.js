@@ -164,6 +164,46 @@ export function getBlockTypeOption(type, level = null) {
   return BLOCK_TYPE_OPTIONS.find((o) => o.type === type) || BLOCK_TYPE_OPTIONS[4];
 }
 
+export const CUE_PRESETS = [
+  'हळू',
+  'जलद',
+  'पुन्हा',
+  'समाप्त करा',
+  'पुढचे गाणे',
+  'थांबा',
+];
+
+export const CUE_LEAD_OPTIONS = [
+  { value: 0, label: 'On block', short: '0' },
+  { value: 1, label: '1 before', short: '-1' },
+  { value: 2, label: '2 before', short: '-2' },
+  { value: 3, label: '3 before', short: '-3' },
+];
+
+export const CUE_TTL_OPTIONS = [4, 6, 10, 15];
+
+export function getDefaultCueText(block) {
+  if (!block || typeof block.text !== 'string') return '';
+  const firstLine =
+    block.text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l.length > 0) || '';
+  return normalizeNfc(firstLine).slice(0, 48);
+}
+
+export function normalizeCue(rawCue) {
+  if (!rawCue || typeof rawCue !== 'object') return null;
+  const rawLead = Number(rawCue.leadBlocks);
+  const rawTtl = Number(rawCue.ttlSeconds);
+  return {
+    enabled: Boolean(rawCue.enabled),
+    text: normalizeNfc(typeof rawCue.text === 'string' ? rawCue.text : '').slice(0, 48),
+    leadBlocks: Number.isFinite(rawLead) ? Math.max(0, Math.min(5, Math.round(rawLead))) : 1,
+    ttlSeconds: Number.isFinite(rawTtl) ? Math.max(1, Math.min(30, Math.round(rawTtl))) : 6,
+  };
+}
+
 export function createBlock(type = 'line', overrides = {}) {
   const option = getBlockTypeOption(type, overrides.level ?? (type === 'heading' ? 1 : null));
   const styleOverrides = overrides.style || {};
@@ -193,6 +233,7 @@ export function createBlock(type = 'line', overrides = {}) {
     text: type === 'spacer' ? '' : text,
     html,
     style,
+    cue: type === 'spacer' ? null : normalizeCue(overrides.cue),
   };
 }
 
@@ -226,6 +267,7 @@ export function normalizeBlock(raw) {
         : option.defaultStyle.color,
       align: rawStyle.align === 'center' ? 'center' : 'left',
     },
+    cue: type === 'spacer' ? null : normalizeCue(raw.cue),
   };
 }
 
@@ -243,6 +285,67 @@ export function getColorPreset(colorKey) {
 export function getBlockColorHex(colorKey, theme = 'dark') {
   const preset = getColorPreset(colorKey);
   return theme === 'light' ? preset.lightHex : preset.darkHex;
+}
+
+function expandShortHex(hex) {
+  const clean = hex.trim();
+  if (/^#[0-9a-f]{3}$/i.test(clean)) {
+    return `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`;
+  }
+  if (/^#[0-9a-f]{6}$/i.test(clean)) {
+    return clean;
+  }
+  if (/^#[0-9a-f]{8}$/i.test(clean)) {
+    return clean.slice(0, 7);
+  }
+  return null;
+}
+
+export function hexToRgba(hex, alpha = 0.14) {
+  const expanded = typeof hex === 'string' ? expandShortHex(hex) : null;
+  if (!expanded) {
+    return `rgba(248, 250, 252, ${alpha})`;
+  }
+  const r = parseInt(expanded.slice(1, 3), 16);
+  const g = parseInt(expanded.slice(3, 5), 16);
+  const b = parseInt(expanded.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function resolveBlockHighlightHex(block, theme = 'dark') {
+  const styleColor = block?.style?.color;
+  if (
+    styleColor &&
+    styleColor !== 'default' &&
+    BLOCK_COLOR_PRESETS.some((c) => c.key === styleColor)
+  ) {
+    return getBlockColorHex(styleColor, theme);
+  }
+
+  const html = typeof block?.html === 'string' ? block.html : '';
+  if (html) {
+    const varMatch = html.match(/color\s*:\s*var\(--sangat-color-([a-z]+)\)/i);
+    if (varMatch) {
+      const key = varMatch[1].toLowerCase();
+      if (key !== 'default' && BLOCK_COLOR_PRESETS.some((c) => c.key === key)) {
+        return getBlockColorHex(key, theme);
+      }
+    }
+
+    const hexMatch = html.match(/color\s*:\s*(#[0-9a-f]{3,8})\b/i);
+    if (hexMatch) {
+      const expanded = expandShortHex(hexMatch[1]);
+      if (expanded) return expanded;
+    }
+
+    const rgbMatch = html.match(/color\s*:\s*rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/i);
+    if (rgbMatch) {
+      const toHex = (n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0');
+      return `#${toHex(rgbMatch[1])}${toHex(rgbMatch[2])}${toHex(rgbMatch[3])}`;
+    }
+  }
+
+  return getBlockColorHex('default', theme);
 }
 
 export const EDITOR_SIZE_PX = {

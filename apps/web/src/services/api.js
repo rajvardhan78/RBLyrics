@@ -102,6 +102,7 @@ export async function apiRequest(path, options = {}) {
 
 function deviceMeta() {
   return {
+    deviceId: getLocalDeviceId(),
     deviceName: getDeviceName(),
     platform: getPlatform(),
     appVersion: APP_VERSION,
@@ -114,6 +115,20 @@ export const authApi = {
       method: 'POST',
       skipAuth: true,
       body: { idToken, ...deviceMeta() },
+    });
+  },
+  nameLogin({ name }) {
+    return apiRequest('/api/auth/name-login', {
+      method: 'POST',
+      skipAuth: true,
+      body: { name, ...deviceMeta() },
+    });
+  },
+  devAdminLogin() {
+    return apiRequest('/api/auth/dev-admin', {
+      method: 'POST',
+      skipAuth: true,
+      body: { ...deviceMeta() },
     });
   },
   devLogin({ email, name, googleSub }) {

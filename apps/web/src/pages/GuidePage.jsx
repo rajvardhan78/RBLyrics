@@ -150,13 +150,13 @@ export function GuidePage() {
                 In production (e.g., Azure App Service), enable <strong className="text-zinc-100">WebSockets</strong> and <strong className="text-zinc-100">Always On</strong> so live SignalR sessions never scale to zero.
               </li>
               <li>
-                Configure <code className="rounded bg-zinc-950 px-1.5 py-0.5 text-xs text-sky-300">VITE_GOOGLE_CLIENT_ID</code> for Google Identity Services login (or use built-in Dev Google login locally).
+                Join in seconds with just <strong className="text-zinc-100">Your Name</strong> (no Gmail popup needed), or use the 1-click <strong className="text-zinc-100">Dev Admin</strong> button for local administration. Optional Google Sign-In works when <code className="rounded bg-zinc-950 px-1.5 py-0.5 text-xs text-sky-300">VITE_GOOGLE_CLIENT_ID</code> is set.
               </li>
               <li>
                 HTTPS enables full <strong className="text-zinc-100">PWA offline installation</strong> and browser <strong className="text-zinc-100">Screen Wake Lock</strong>.
               </li>
               <li>
-                Create a group to get a 10-character code (<code className="font-mono text-xs text-amber-300">xxx-xxxx-xxx</code>). Artists request to join; Admin approves and assigns <strong className="text-zinc-100">Admin</strong>, <strong className="text-zinc-100">Editor</strong>, or <strong className="text-zinc-100">Singer</strong> roles.
+                Create a group to get a 10-character code (<code className="font-mono text-xs text-amber-300">xxx-xxxx-xxx</code>). Singers enter their name and the code; Admin approves and assigns <strong className="text-zinc-100">Admin</strong>, <strong className="text-zinc-100">Editor</strong>, or <strong className="text-zinc-100">Singer</strong> roles (with 5s auto-refresh on the Groups view).
               </li>
             </ul>
           </div>
@@ -178,8 +178,7 @@ export function GuidePage() {
               <li>Open in Chrome or Edge (install as PWA for clean standalone stage window).</li>
               <li>Keep the host laptop plugged into power with Windows sleep/hibernation disabled.</li>
               <li>
-                On the <strong className="text-zinc-100">Ready Board</strong>, Admin selects both the{' '}
-                <strong className="text-zinc-100">member and specific online device</strong> to grant the active Controller lease.
+                On the <strong className="text-zinc-100">Ready Board</strong>, verify every device&apos;s snapshot version, ShowPass, and checklist — everyone in the group automatically gets live scroll sync access during Showtime.
               </li>
             </ul>
 
@@ -277,6 +276,9 @@ export function GuidePage() {
                 <li>
                   Autosave runs 2s after typing stops (Unicode NFC normalized, preserving ZWJ/ZWNJ). Import <code className="text-xs">.txt</code> / <code className="text-xs">.docx</code>, restore versions, Preview with Scroll Dashes, then click <strong className="text-zinc-100">Publish Snapshot</strong>.
                 </li>
+                <li>
+                  <strong className="text-amber-300">Auto Cue Sequence:</strong> Click the Bell button on a block (or enable <strong className="text-zinc-100">Add to Cue Sequence</strong> in the right Inspector) to set cue text, lead distance (0–3 blocks before), and duration (4–15s) so it flashes automatically as the block approaches in Show Mode.
+                </li>
               </ul>
             </div>
           </div>
@@ -300,10 +302,10 @@ export function GuidePage() {
                   Before showtime, devices open the <strong className="text-zinc-100">Waiting for show</strong> screen and tap <strong className="text-zinc-100">Arm Device / Enter Fullscreen</strong>.
                 </li>
                 <li>
-                  When Admin or the active Controller taps <strong className="text-zinc-100">Start Showtime</strong>, every connected device automatically enters Show Mode together at Song 1.
+                  When Admin taps <strong className="text-zinc-100">Start Showtime</strong>, every connected device automatically enters Show Mode together at Song 1.
                 </li>
                 <li>
-                  The active block sits at ~35% from the top with smooth 300ms scroll; past blocks dim to ~50% opacity.
+                  The active block sits at ~35% from the top, highlighted dynamically in the <strong className="text-zinc-100">color of its lyrics</strong> (white lyrics get a white highlight, red gets red, amber gets amber); past blocks dim to ~50% opacity.
                 </li>
                 <li>
                   If connection drops, cached lyrics stay visible and scrollable; on reconnect, the device catches up automatically (unless touched in the last 2s).
@@ -317,13 +319,13 @@ export function GuidePage() {
               </h3>
               <ul className="space-y-2 text-sm text-zinc-300">
                 <li>
-                  <strong className="text-zinc-100">Singers:</strong> Manual scrolling enters <code className="text-xs text-sky-300">Live-Detached</code> with a <strong className="text-zinc-100">Jump to live</strong> button. Tap any block for <strong className="text-zinc-100">Sync everyone here</strong>, or toggle <strong className="text-zinc-100">Artist Sync-Scroll</strong> in the bottom bar to advance everyone together without taking Controller permissions.
+                  <strong className="text-zinc-100">Everyone Syncs Smoothly:</strong> Anyone approved in the group can scroll or tap any lyric block / Scroll Dash — every connected screen glides smoothly in real time to match your exact scroll position without any &quot;Next Line&quot; button bar or single-controller lock.
                 </li>
                 <li>
                   <strong className="text-zinc-100">Scroll Dashes Rail:</strong> Slim rail on the right edge (long dashes = Sections, short dashes = Lines; hover or touch-and-hold to see section names).
                 </li>
                 <li>
-                  <strong className="text-zinc-100">Cue Strip &amp; Touch Guard:</strong> Controller flashes cues (<span className="devanagari-lyrics" lang="mr">हळू, जलद, पुन्हा, समाप्त करा, पुढचे गाणे, थांबा</span>) for 6s. Long-press the top-right corner for 1s to open Theme, A−/A+, Controller handoff, or guarded Exit.
+                  <strong className="text-zinc-100">Cue Strip &amp; Auto Cues:</strong> Any group member can trigger manual cues (<span className="devanagari-lyrics" lang="mr">हळू, जलद, पुन्हा, समाप्त करा, पुढचे गाणे, थांबा</span>) from the header Cue menu or keys <kbd className="rounded bg-zinc-800 px-1 py-0.5 text-xs text-zinc-100">1–9</kbd>, and blocks queued in the Editor&apos;s <strong className="text-zinc-100">Auto Cue Sequence</strong> automatically flash with an <code className="text-xs text-amber-300">AUTO CUE</code> badge when the live scroll comes near them. Long-press the top-right corner for 1s to open Theme, A−/A+, or guarded Exit.
                 </li>
               </ul>
             </div>

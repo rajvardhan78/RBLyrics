@@ -188,6 +188,18 @@ export function GroupsPage() {
   const isAdmin = myRole === 'admin';
   const isEditorOrAdmin = myRole === 'admin' || myRole === 'editor';
 
+  // Gentle 5s polling while Admin views an active group so newly joined singers appear automatically
+  useEffect(() => {
+    if (!selectedGroupId || !isAdmin) return undefined;
+    const grp = groups.find((g) => g.id === selectedGroupId);
+    if (grp && grp.status === 'pending') return undefined;
+
+    const timer = setInterval(() => {
+      fetchGroupDetail(selectedGroupId).catch(() => {});
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [selectedGroupId, isAdmin, groups, fetchGroupDetail]);
+
   const activeMembers = (activeGroup?.members || []).filter((m) => m.status === 'active');
   const pendingMembers = (activeGroup?.members || []).filter((m) => m.status === 'pending');
   const groupShows = selectedGroupId ? showsByGroup[selectedGroupId] || [] : [];

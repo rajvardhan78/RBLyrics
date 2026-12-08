@@ -104,6 +104,24 @@ public static class UnicodeTextNormalizer
             var align = style.Align?.Trim().ToLowerInvariant() ?? "left";
             if (!ValidAligns.Contains(align)) align = "left";
 
+            BlockCueDto? normalizedCue = null;
+            if (block.Cue is not null)
+            {
+                var cueText = NormalizeNfcPreservingJoiners(block.Cue.Text).Trim();
+                if (cueText.Length > 48)
+                {
+                    cueText = cueText[..48];
+                }
+
+                normalizedCue = new BlockCueDto
+                {
+                    Enabled = block.Cue.Enabled,
+                    Text = cueText,
+                    LeadBlocks = Math.Clamp(block.Cue.LeadBlocks, 0, 5),
+                    TtlSeconds = block.Cue.TtlSeconds is >= 1 and <= 30 ? block.Cue.TtlSeconds : 6
+                };
+            }
+
             result.Add(new BlockDto
             {
                 Id = id,
@@ -117,7 +135,8 @@ public static class UnicodeTextNormalizer
                     Bold = style.Bold,
                     Color = color,
                     Align = align
-                }
+                },
+                Cue = normalizedCue
             });
         }
 
@@ -134,8 +153,11 @@ public static class PermissionEvaluator
     public static bool CanStartOrEndShow(GroupRole role, bool isActiveController) =>
         role == GroupRole.Admin || isActiveController;
 
-    public static bool CanControlPositionOrCues(GroupRole role, bool isActiveController) =>
-        role == GroupRole.Admin || isActiveController;
+    public static bool CanControlPositionOrCues(MembershipStatus status) =>
+        status == MembershipStatus.Active;
+
+    public static bool CanControlPositionOrCues(GroupRole role, bool isActiveController, MembershipStatus status = MembershipStatus.Active) =>
+        status == MembershipStatus.Active;
 
     public static bool CanRequestSharedPosition(MembershipStatus status) =>
         status == MembershipStatus.Active;

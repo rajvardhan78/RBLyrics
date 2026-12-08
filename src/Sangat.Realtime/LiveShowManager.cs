@@ -33,6 +33,10 @@ public sealed class ShowRuntimeState
     public DateTimeOffset? EndedAt { get; set; }
     public Guid? CurrentSongId { get; set; }
     public string? CurrentBlockId { get; set; }
+    public double BlockProgress { get; set; }
+    public double ScrollProgress { get; set; }
+    public Guid? LastPositionSenderDeviceId { get; set; }
+    public DateTimeOffset LastDbPersistAt { get; set; } = DateTimeOffset.MinValue;
     public long Seq { get; set; }
     public Guid? ControllerUserId { get; set; }
     public string? ControllerUserName { get; set; }
@@ -42,8 +46,106 @@ public sealed class ShowRuntimeState
 
     private readonly HashSet<string> _seenRequestIds = new(StringComparer.Ordinal);
     private readonly Queue<string> _requestIdOrder = new();
+    private readonly HashSet<string> _triggeredAutoCueKeys = new(StringComparer.Ordinal);
 
     public ConcurrentDictionary<string, ConnectionPresence> Connections { get; } = new();
+
+    public void ClearTriggeredAutoCues() => _triggeredAutoCueKeys.Clear();
+
+    public (ActiveCueDto Cue, CueLog Log)? TryTriggerAutoCue(Guid fallbackSenderId, DateTimeOffset now)
+    {
+        if (Snapshot is null || !CurrentSongId.HasValue || string.IsNullOrWhiteSpace(CurrentBlockId))
+        {
+            _triggeredAutoCueKeys.Clear();
+            return null;
+        }
+
+        var song = Snapshot.Songs.FirstOrDefault(s => s.Id == CurrentSongId.Value);
+        if (song is null)
+        {
+            _triggeredAutoCueKeys.Clear();
+            return null;
+        }
+
+        var blocks = song.Blocks
+            .Where(b => !string.Equals(b.Type, "spacer", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var currentIndex = blocks.FindIndex(b => string.Equals(b.Id, CurrentBlockId, StringComparison.Ordinal));
+        if (currentIndex < 0)
+        {
+            return null;
+        }
+
+        var blockIndexByKey = new Dictionary<string, (int Index, int Lead)>(StringComparer.Ordinal);
+        for (var j = 0; j < blocks.Count; j++)
+        {
+            var b = blocks[j];
+            if (b.Cue is { Enabled: true })
+            {
+                blockIndexByKey[$"{song.Id:N}:{b.Id}"] = (j, Math.Clamp(b.Cue.LeadBlocks, 0, 5));
+            }
+        }
+
+        _triggeredAutoCueKeys.RemoveWhere(key =>
+        {
+            if (!blockIndexByKey.TryGetValue(key, out var info)) return true;
+            return currentIndex < info.Index - info.Lead || currentIndex > info.Index;
+        });
+
+        for (var j = currentIndex; j < blocks.Count && j - currentIndex <= 5; j++)
+        {
+            var target = blocks[j];
+            if (target.Cue is not { Enabled: true }) continue;
+
+            var lead = Math.Clamp(target.Cue.LeadBlocks, 0, 5);
+            if (j - currentIndex > lead) continue;
+
+            var key = $"{song.Id:N}:{target.Id}";
+            if (!_triggeredAutoCueKeys.Add(key)) continue;
+
+            var cueText = UnicodeTextNormalizer.NormalizeNfcPreservingJoiners(target.Cue.Text).Trim();
+            if (string.IsNullOrEmpty(cueText))
+            {
+                cueText = UnicodeTextNormalizer.NormalizeNfcPreservingJoiners(target.Text)
+                    .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                    .FirstOrDefault()?.Trim() ?? string.Empty;
+            }
+            if (cueText.Length > 48) cueText = cueText[..48];
+            if (string.IsNullOrEmpty(cueText)) cueText = "Cue";
+
+            var ttlSeconds = target.Cue.TtlSeconds is >= 1 and <= 30 ? target.Cue.TtlSeconds : 6;
+            var cueId = Guid.NewGuid();
+            var expiresAt = now.AddSeconds(ttlSeconds);
+            var senderId = ControllerUserId ?? fallbackSenderId;
+
+            var cueDto = new ActiveCueDto(
+                cueId,
+                ShowId,
+                cueText,
+                null,
+                senderId,
+                "Auto Cue",
+                [],
+                now,
+                expiresAt);
+
+            var cueLog = new CueLog
+            {
+                Id = cueId,
+                ShowId = ShowId,
+                SenderId = senderId,
+                Text = cueText,
+                TargetsJson = "[]",
+                SentAt = now,
+                ExpiresAt = expiresAt
+            };
+
+            ActiveCue = cueDto;
+            return (cueDto, cueLog);
+        }
+
+        return null;
+    }
 
     public bool TryMarkRequestProcessed(string? requestId)
     {
@@ -347,6 +449,9 @@ public sealed class LiveShowManager
             state.ControllerEpoch,
             cue,
             state.BuildPresenceList(),
-            readiness);
+            readiness,
+            state.BlockProgress,
+            state.ScrollProgress,
+            state.LastPositionSenderDeviceId);
     }
 }
