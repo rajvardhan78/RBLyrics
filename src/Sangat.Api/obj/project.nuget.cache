@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "dgSpecHash": "/Gc07QbnYBc=",
+  "dgSpecHash": "XINY9WA21sg=",
   "success": true,
-  "projectFilePath": "D:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
+  "projectFilePath": "d:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\srajv\\.nuget\\packages\\azure.core\\1.47.1\\azure.core.1.47.1.nupkg.sha512",
     "C:\\Users\\srajv\\.nuget\\packages\\azure.identity\\1.14.2\\azure.identity.1.14.2.nupkg.sha512",
@@ -51,9 +51,9 @@
       "code": "NU1903",
       "level": "Warning",
       "message": "Package 'SQLitePCLRaw.lib.e_sqlite3' 2.1.11 has a known high severity vulnerability, https://github.com/advisories/GHSA-2m69-gcr7-jv3q",
-      "projectPath": "D:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
+      "projectPath": "d:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
       "warningLevel": 1,
-      "filePath": "D:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
+      "filePath": "d:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
       "libraryId": "SQLitePCLRaw.lib.e_sqlite3",
       "targetGraphs": [
         "net10.0"
@@ -63,9 +63,9 @@
       "code": "NU1902",
       "level": "Warning",
       "message": "Package 'System.Security.Cryptography.Pkcs' 9.0.4 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-2fmv-rv2c-59x7",
-      "projectPath": "D:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
+      "projectPath": "d:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
       "warningLevel": 1,
-      "filePath": "D:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
+      "filePath": "d:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
       "libraryId": "System.Security.Cryptography.Pkcs",
       "targetGraphs": [
         "net10.0"
@@ -75,9 +75,9 @@
       "code": "NU1903",
       "level": "Warning",
       "message": "Package 'System.Security.Cryptography.Pkcs' 9.0.4 has a known high severity vulnerability, https://github.com/advisories/GHSA-846f-f764-76mx",
-      "projectPath": "D:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
+      "projectPath": "d:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
       "warningLevel": 1,
-      "filePath": "D:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
+      "filePath": "d:\\dotNET\\dotNET CORE\\RBLyrics\\src\\Sangat.Api\\Sangat.Api.csproj",
       "libraryId": "System.Security.Cryptography.Pkcs",
       "targetGraphs": [
         "net10.0"

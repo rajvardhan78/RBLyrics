@@ -52,6 +52,35 @@ const SHOW_STATUS_STYLES = {
   ended: 'bg-zinc-800/60 text-zinc-400 border-zinc-700/60',
 };
 
+async function fetchLanNetworkUrls() {
+  const response = await fetch('/__sangat/network-info', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Could not read the current LAN address.');
+  const data = await response.json();
+  return Array.isArray(data.urls) ? data.urls : [];
+}
+
+async function copyTextToClipboard(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // HTTP LAN pages may not have access to the Clipboard API.
+  }
+
+  const input = document.createElement('textarea');
+  input.value = text;
+  input.setAttribute('readonly', '');
+  input.style.position = 'fixed';
+  input.style.opacity = '0';
+  document.body.appendChild(input);
+  input.select();
+  const copied = document.execCommand('copy');
+  input.remove();
+  if (!copied) throw new Error('Clipboard access is unavailable on this device.');
+}
+
 export function GroupsPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
@@ -78,6 +107,9 @@ export function GroupsPage() {
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [joinMessage, setJoinMessage] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [lanUrls, setLanUrls] = useState([]);
+  const [lanUrlMessage, setLanUrlMessage] = useState('');
+  const [copiedLanUrl, setCopiedLanUrl] = useState(false);
 
   const [showTitle, setShowTitle] = useState('');
   const [showMode, setShowMode] = useState('cloud');
@@ -188,6 +220,61 @@ export function GroupsPage() {
   const isAdmin = myRole === 'admin';
   const isEditorOrAdmin = myRole === 'admin' || myRole === 'editor';
 
+  useEffect(() => {
+    if (!isAdmin || !import.meta.env.DEV) {
+      setLanUrls([]);
+      setLanUrlMessage('');
+      return undefined;
+    }
+
+    let active = true;
+    const refreshLanUrls = async () => {
+      try {
+        const urls = await fetchLanNetworkUrls();
+        if (!active) return;
+        setLanUrls(urls);
+        setLanUrlMessage(urls.length ? '' : 'No Wi-Fi network address is available yet.');
+      } catch (err) {
+        if (!active) return;
+        setLanUrls([]);
+        setLanUrlMessage(err.message || 'Could not read the current LAN address.');
+      }
+    };
+
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') refreshLanUrls();
+    };
+    refreshLanUrls();
+    const timer = setInterval(refreshLanUrls, 30000);
+    window.addEventListener('focus', refreshLanUrls);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', refreshLanUrls);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
+  }, [isAdmin]);
+
+  const handleCopyLanUrl = async () => {
+    setLanUrlMessage('');
+    setCopiedLanUrl(false);
+    try {
+      const urls = await fetchLanNetworkUrls();
+      setLanUrls(urls);
+      if (!urls.length) {
+        setLanUrlMessage('No Wi-Fi network address is available yet.');
+        return;
+      }
+      await copyTextToClipboard(urls[0]);
+      setCopiedLanUrl(true);
+      setTimeout(() => setCopiedLanUrl(false), 1800);
+    } catch (err) {
+      setLanUrls([]);
+      setLanUrlMessage(err.message || 'Could not copy the network URL.');
+    }
+  };
+
   // Gentle 5s polling while Admin views an active group so newly joined singers appear automatically
   useEffect(() => {
     if (!selectedGroupId || !isAdmin) return undefined;
@@ -214,6 +301,36 @@ export function GroupsPage() {
           </p>
         </div>
       </div>
+
+      {isAdmin && import.meta.env.DEV && (
+        <section className="flex flex-col gap-4 rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <Wifi className="mt-0.5 h-5 w-5 shrink-0 text-amber-300" />
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-zinc-100">Share this host on your Wi-Fi</h2>
+              <p className="mt-1 text-xs text-zinc-400">
+                Give this current address to the singer and controller devices.
+              </p>
+              {lanUrls[0] ? (
+                <code className="mt-2 block break-all text-sm text-amber-200">{lanUrls[0]}</code>
+              ) : (
+                <p className="mt-2 text-xs text-zinc-400">{lanUrlMessage || 'Finding this laptop’s Wi-Fi address…'}</p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyLanUrl}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-100 hover:bg-amber-500/20"
+          >
+            {copiedLanUrl ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            {copiedLanUrl ? 'Copied' : 'Copy network URL'}
+          </button>
+          {lanUrlMessage && lanUrls.length > 0 && (
+            <p role="status" className="text-xs text-red-300 sm:basis-full">{lanUrlMessage}</p>
+          )}
+        </section>
+      )}
 
       {(error || actionError) && (
         <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">

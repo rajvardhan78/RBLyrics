@@ -10,8 +10,8 @@ $script:ApiDirectory = Join-Path $script:ProjectRoot 'src\Sangat.Api'
 $script:WebDirectory = Join-Path $script:ProjectRoot 'apps\web'
 $script:StateDirectory = Join-Path $env:LOCALAPPDATA 'SangatLive\LanLauncher'
 $script:StatePath = Join-Path $script:StateDirectory 'servers.json'
-$script:ApiUrl = 'http://localhost:5000'
-$script:WebUrl = 'http://localhost:5173'
+$script:ApiUrl = 'http://127.0.0.1:5000'
+$script:WebUrl = 'http://127.0.0.1:5173'
 $script:StartedApiProcess = $null
 $script:StartedViteProcess = $null
 
@@ -68,38 +68,40 @@ function Test-TrackedProcess {
     }
 }
 
-function Get-ListeningProcessId {
+function Get-ListeningProcessIds {
     param([int]$Port)
 
     try {
-        $connection = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction Stop |
-            Select-Object -First 1
-        if ($connection) {
-            return [int]$connection.OwningProcess
-        }
+        return @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction Stop |
+            Select-Object -ExpandProperty OwningProcess -Unique |
+            ForEach-Object { [int]$_ })
     } catch {
-        return $null
+        return @()
     }
+}
 
-    return $null
+function Get-ProcessCommandLine {
+    param([int]$ProcessId)
+
+    try {
+        $processInfo = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $ProcessId" -ErrorAction Stop
+        return [string]$processInfo.CommandLine
+    } catch {
+        return ''
+    }
 }
 
 function Test-ApiReady {
     try {
         $health = Invoke-RestMethod -Uri "$script:ApiUrl/api/health" -TimeoutSec 2
-        return $health.status -eq 'ok'
+        return $health.status -eq 'ok' -and $health.mode -eq 'cloud'
     } catch {
         return $false
     }
 }
 
-function Test-WebReady {
+function Test-WebPageReady {
     try {
-        $health = Invoke-RestMethod -Uri "$script:WebUrl/api/health" -TimeoutSec 2
-        if ($health.status -ne 'ok') {
-            return $false
-        }
-
         $page = Invoke-WebRequest -Uri "$script:WebUrl/" -UseBasicParsing -TimeoutSec 2
         return $page.StatusCode -eq 200 -and $page.Content.Contains('Sangat Live')
     } catch {
@@ -110,13 +112,17 @@ function Test-WebReady {
 function Wait-ForReady {
     param(
         [scriptblock]$Probe,
-        [int]$TimeoutSeconds
+        [int]$TimeoutSeconds,
+        [System.Diagnostics.Process]$Process
     )
 
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
         if (& $Probe) {
             return $true
+        }
+        if ($Process -and $Process.HasExited) {
+            return $false
         }
         Start-Sleep -Seconds 1
     }
@@ -130,6 +136,66 @@ function Stop-ProcessTree {
     $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
     if (Test-Path -LiteralPath $taskkill) {
         & $taskkill /PID $ProcessId /T /F 2>$null | Out-Null
+    }
+}
+
+function Stop-ExistingSangatServers {
+    $stoppedPids = @{}
+    $state = Get-LauncherState
+    if ($state) {
+        foreach ($entry in @(
+            @{ ProcessId = $state.vitePid; StartTimeUtc = $state.viteStartTimeUtc },
+            @{ ProcessId = $state.apiPid; StartTimeUtc = $state.apiStartTimeUtc }
+        )) {
+            if (Test-TrackedProcess $entry.ProcessId $entry.StartTimeUtc) {
+                $processId = [int]$entry.ProcessId
+                Stop-ProcessTree -ProcessId $processId
+                $stoppedPids[$processId] = $true
+            }
+        }
+        Remove-Item -LiteralPath $script:StatePath -Force -ErrorAction SilentlyContinue
+    }
+
+    Start-Sleep -Milliseconds 500
+    foreach ($port in @(5000, 5173)) {
+        foreach ($processId in @(Get-ListeningProcessIds -Port $port)) {
+            if ($stoppedPids.ContainsKey($processId)) {
+                continue
+            }
+
+            try {
+                $process = Get-Process -Id $processId -ErrorAction Stop
+            } catch {
+                continue
+            }
+            $commandLine = Get-ProcessCommandLine -ProcessId $processId
+
+            $isSangatServer = if ($port -eq 5000) {
+                ($process.ProcessName -match '^Sangat\.Api$') -or
+                    ($process.ProcessName -eq 'dotnet' -and (
+                        (Test-ApiReady) -or
+                        $commandLine -match '(?i)Sangat\.Api|Sangat.Api.csproj'
+                    ))
+            } else {
+                $process.ProcessName -eq 'node' -and (
+                    (Test-WebPageReady) -or
+                    $commandLine -like "*$((Join-Path $script:WebDirectory 'node_modules\vite\bin\vite.js'))*"
+                )
+            }
+
+            if (-not $isSangatServer) {
+                throw "Port $port is used by '$($process.ProcessName)' (PID $processId), which does not look like a Sangat server. Close it and start again."
+            }
+
+            Stop-ProcessTree -ProcessId $processId
+            $stoppedPids[$processId] = $true
+        }
+    }
+
+    foreach ($port in @(5000, 5173)) {
+        if (-not (Wait-ForReady -Probe { @(Get-ListeningProcessIds -Port $port).Count -eq 0 } -TimeoutSeconds 10)) {
+            throw "A previous Sangat server is still holding port $port. Close it manually and try again."
+        }
     }
 }
 
@@ -165,84 +231,65 @@ function Start-SangatLan {
     }
 
     [void](New-Item -ItemType Directory -Path $script:StateDirectory -Force)
-    $previousState = Get-LauncherState
     $apiProcess = $null
     $viteProcess = $null
-    $apiPid = $null
-    $apiStartTime = $null
-    $vitePid = $null
-    $viteStartTime = $null
     $runId = Get-Date -Format 'yyyyMMdd-HHmmss'
     $apiOutputLog = Join-Path $script:StateDirectory "api-$runId.out.log"
     $apiErrorLog = Join-Path $script:StateDirectory "api-$runId.err.log"
     $viteOutputLog = Join-Path $script:StateDirectory "vite-$runId.out.log"
     $viteErrorLog = Join-Path $script:StateDirectory "vite-$runId.err.log"
 
-    if (Test-ApiReady) {
-        if ($previousState -and (Test-TrackedProcess $previousState.apiPid $previousState.apiStartTimeUtc)) {
-            $apiPid = [int]$previousState.apiPid
-            $apiStartTime = [string]$previousState.apiStartTimeUtc
-        }
-    } else {
-        $listener = Get-ListeningProcessId -Port 5000
-        if ($listener) {
-            throw "Port 5000 is already used by process $listener, but it is not the Sangat API. Close it and try again."
-        }
+    Stop-ExistingSangatServers
 
-        $previousUrls = $env:ASPNETCORE_URLS
-        try {
-            $env:ASPNETCORE_URLS = $script:ApiUrl
-            $apiProcess = Start-Process `
-                -FilePath $dotnet.Source `
-                -ArgumentList 'run --no-launch-profile' `
-                -WorkingDirectory $script:ApiDirectory `
-                -WindowStyle Hidden `
-                -RedirectStandardOutput $apiOutputLog `
-                -RedirectStandardError $apiErrorLog `
-                -PassThru
-        } finally {
-            if ($null -eq $previousUrls) {
-                Remove-Item Env:ASPNETCORE_URLS -ErrorAction SilentlyContinue
-            } else {
-                $env:ASPNETCORE_URLS = $previousUrls
-            }
-        }
-
-        $script:StartedApiProcess = $apiProcess
-        $apiPid = $apiProcess.Id
-        $apiStartTime = $apiProcess.StartTime.ToUniversalTime().ToString('o')
-        if (-not (Wait-ForReady -Probe { Test-ApiReady } -TimeoutSeconds 120)) {
-            throw "The Sangat API did not start. Check its logs: $apiOutputLog and $apiErrorLog"
+    $previousUrls = $env:ASPNETCORE_URLS
+    try {
+        $env:ASPNETCORE_URLS = $script:ApiUrl
+        $apiProcess = Start-Process `
+            -FilePath $dotnet.Source `
+            -ArgumentList 'run --no-launch-profile' `
+            -WorkingDirectory $script:ApiDirectory `
+            -WindowStyle Hidden `
+            -RedirectStandardOutput $apiOutputLog `
+            -RedirectStandardError $apiErrorLog `
+            -PassThru
+    } finally {
+        if ($null -eq $previousUrls) {
+            Remove-Item Env:ASPNETCORE_URLS -ErrorAction SilentlyContinue
+        } else {
+            $env:ASPNETCORE_URLS = $previousUrls
         }
     }
 
-    if (Test-WebReady) {
-        if ($previousState -and (Test-TrackedProcess $previousState.vitePid $previousState.viteStartTimeUtc)) {
-            $vitePid = [int]$previousState.vitePid
-            $viteStartTime = [string]$previousState.viteStartTimeUtc
-        }
-    } else {
-        $listener = Get-ListeningProcessId -Port 5173
-        if ($listener) {
-            throw "Port 5173 is already used by process $listener, but it is not the Sangat web app. Close it and try again."
-        }
+    $script:StartedApiProcess = $apiProcess
+    $apiPid = $apiProcess.Id
+    $apiStartTime = $apiProcess.StartTime.ToUniversalTime().ToString('o')
+    if (-not (Wait-ForReady -Probe { Test-ApiReady } -TimeoutSeconds 120 -Process $apiProcess)) {
+        throw "The Sangat API did not start. Check its logs: $apiOutputLog and $apiErrorLog"
+    }
 
-        $viteArguments = '"{0}" --host 0.0.0.0 --port 5173 --strictPort' -f $viteCli
-        $viteProcess = Start-Process `
-            -FilePath $node.Source `
-            -ArgumentList $viteArguments `
-            -WorkingDirectory $script:WebDirectory `
-            -WindowStyle Hidden `
-            -RedirectStandardOutput $viteOutputLog `
-            -RedirectStandardError $viteErrorLog `
-            -PassThru
+    $viteArguments = '"{0}" --host 0.0.0.0 --port 5173 --strictPort' -f $viteCli
+    $viteProcess = Start-Process `
+        -FilePath $node.Source `
+        -ArgumentList $viteArguments `
+        -WorkingDirectory $script:WebDirectory `
+        -WindowStyle Hidden `
+        -RedirectStandardOutput $viteOutputLog `
+        -RedirectStandardError $viteErrorLog `
+        -PassThru
 
-        $script:StartedViteProcess = $viteProcess
-        $vitePid = $viteProcess.Id
-        $viteStartTime = $viteProcess.StartTime.ToUniversalTime().ToString('o')
-        if (-not (Wait-ForReady -Probe { Test-WebReady } -TimeoutSeconds 60)) {
-            throw "The Vite web app did not start. Check its logs: $viteOutputLog and $viteErrorLog"
+    $script:StartedViteProcess = $viteProcess
+    $vitePid = $viteProcess.Id
+    $viteStartTime = $viteProcess.StartTime.ToUniversalTime().ToString('o')
+    if (-not (Wait-ForReady -Probe { Test-WebPageReady } -TimeoutSeconds 60 -Process $viteProcess)) {
+        $viteLogTail = @()
+        if (Test-Path -LiteralPath $viteOutputLog) {
+            $viteLogTail += Get-Content -LiteralPath $viteOutputLog -Tail 12
         }
+        if (Test-Path -LiteralPath $viteErrorLog) {
+            $viteLogTail += Get-Content -LiteralPath $viteErrorLog -Tail 12
+        }
+        $details = if ($viteLogTail.Count -gt 0) { ($viteLogTail -join "`r`n") } else { 'The Vite process exited without writing a log.' }
+        throw "The Vite web app did not respond at $script:WebUrl.`r`n$details`r`nFull logs: $viteOutputLog and $viteErrorLog"
     }
 
     $state = [ordered]@{
@@ -254,6 +301,7 @@ function Start-SangatLan {
     $state | ConvertTo-Json | Set-Content -LiteralPath $script:StatePath -Encoding UTF8
 
     $lanAddresses = @(Get-LanAddresses)
+    $browserUrl = $script:WebUrl
     $lanLines = if ($lanAddresses.Count -gt 0) {
         ($lanAddresses | ForEach-Object { "  http://${_}:5173" }) -join "`r`n"
     } else {
@@ -262,12 +310,12 @@ function Start-SangatLan {
 
     $browserOpened = $true
     try {
-        Start-Process $script:WebUrl
+        Start-Process -FilePath $browserUrl -ErrorAction Stop
     } catch {
         $browserOpened = $false
     }
 
-    $message = "Sangat Live is running.`r`n`r`nOn this laptop:`r`n  $script:WebUrl`r`n`r`nOn the singer and controller tablets, use one of these LAN URLs:`r`n$lanLines`r`n`r`nKeep all devices on the same Wi-Fi. Use Stop Sangat Live.vbs when finished."
+    $message = "Sangat Live is running.`r`n`r`nOpened on this laptop:`r`n  $browserUrl`r`n`r`nOn the singer and controller tablets, use one of these current LAN URLs:`r`n$lanLines`r`n`r`nKeep all devices on the same Wi-Fi. Use Stop Sangat Live.vbs when finished."
     if (-not $browserOpened) {
         $message += "`r`n`r`nThe browser did not open automatically; open the laptop URL above."
     }

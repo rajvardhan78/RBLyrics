@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Sangat.Infrastructure")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b03a37f423e579979585220de3f671a21060814f")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+1c1f73d56e000b447c8194b5f4471ac8b9ecd5b5")]
 [assembly: System.Reflection.AssemblyProductAttribute("Sangat.Infrastructure")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Sangat.Infrastructure")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
